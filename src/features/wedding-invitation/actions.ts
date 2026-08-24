@@ -3,6 +3,28 @@
 import { createServiceClient } from '@/lib/supabase/service';
 import { getWeddingInvitationTemplate } from './templates/registry';
 import { revalidatePath } from 'next/cache';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { uploadMedia, deleteMedia } from '@/lib/media';
+
+/**
+ * Resolves a public event ID (e.g. "E9LEJ3AP") to the internal database UUID.
+ * If the input is already a UUID, it returns it directly.
+ */
+async function resolveInternalEventId(supabase: SupabaseClient, eventId: string): Promise<string> {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId);
+  if (isUuid) return eventId;
+
+  const { data, error } = await supabase
+    .from('events')
+    .select('id')
+    .eq('event_id', eventId)
+    .single();
+
+  if (error || !data) {
+    throw new Error(`Event not found for ID: ${eventId}`);
+  }
+  return data.id;
+}
 
 /**
  * Assigns a Wedding Invitation template to an event's invitation record.
@@ -229,5 +251,188 @@ export async function reorderSections(
     console.error('[reorderSections] error:', error);
     const err = error as Error;
     return { error: err.message || 'An unexpected error occurred.' };
+  }
+}
+
+/**
+ * Registry of server-side validators for section data payloads.
+ */
+type ValidatorFn = (data: Record<string, unknown>) => { isValid: true; sanitizedData: Record<string, unknown> } | { isValid: false; error: string };
+
+const sectionValidators: Record<string, ValidatorFn> = {
+  cover: (data) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['title', 'subtitle', 'cover_image_key'];
+    
+    // Reject unexpected fields
+    const keys = Object.keys(data);
+    for (const key of keys) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for cover section.` };
+      }
+    }
+    
+    if (data.title !== undefined) {
+      if (typeof data.title !== 'string') return { isValid: false, error: 'title must be a string.' };
+      if (data.title.trim() !== '') sanitized.title = data.title.trim();
+    }
+    if (data.subtitle !== undefined) {
+      if (typeof data.subtitle !== 'string') return { isValid: false, error: 'subtitle must be a string.' };
+      if (data.subtitle.trim() !== '') sanitized.subtitle = data.subtitle.trim();
+    }
+    if (data.cover_image_key !== undefined) {
+      if (typeof data.cover_image_key !== 'string') return { isValid: false, error: 'cover_image_key must be a string.' };
+      if (data.cover_image_key.trim() !== '') sanitized.cover_image_key = data.cover_image_key.trim();
+    }
+    
+    return { isValid: true, sanitizedData: sanitized };
+  }
+};
+
+/**
+ * Updates the JSONB `data` field of a specific wedding invitation section.
+ */
+export async function updateSectionData(
+  eventId: string,
+  sectionId: string,
+  data: Record<string, unknown>
+): Promise<{ error?: string }> {
+  try {
+    const supabase = createServiceClient();
+
+    if (!sectionId || typeof sectionId !== 'string') return { error: 'Invalid section ID.' };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { error: 'Section data must be a plain object.' };
+
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    const { data: invitation, error: invError } = await supabase
+      .from('wedding_invitations')
+      .select('id')
+      .eq('event_id', internalEventId)
+      .single();
+
+    if (invError || !invitation) return { error: 'Wedding invitation configuration not found for this event.' };
+
+    const { data: sectionCheck, error: checkError } = await supabase
+      .from('wedding_invitation_sections')
+      .select('id, section_key')
+      .eq('id', sectionId)
+      .eq('invitation_id', invitation.id)
+      .maybeSingle();
+
+    if (checkError) throw checkError;
+    if (!sectionCheck) return { error: 'Section not found or does not belong to this event.' };
+
+    const validator = sectionValidators[sectionCheck.section_key];
+    if (!validator) return { error: `Updates to section type '${sectionCheck.section_key}' are not supported yet.` };
+
+    const validationResult = validator(data);
+    if (!validationResult.isValid) return { error: `Validation failed: ${validationResult.error}` };
+
+    const { error: updateError } = await supabase
+      .from('wedding_invitation_sections')
+      .update({ data: validationResult.sanitizedData })
+      .eq('id', sectionId)
+      .eq('invitation_id', invitation.id);
+
+    if (updateError) throw updateError;
+
+    revalidatePath(`/admin/events/${eventId}/services/wedding-invitation`);
+    revalidatePath(`/admin/events/${eventId}/services/wedding-invitation/preview`);
+    return {};
+
+  } catch (error: unknown) {
+    console.error('[updateSectionData] error:', error);
+    const err = error as Error;
+    return { error: err.message || 'An unexpected error occurred.' };
+  }
+}
+
+
+/**
+ * Uploads a media file for a specific Wedding Invitation section.
+ * Validates the section exists and belongs to the event before generating
+ * a server-side path for the upload.
+ */
+export async function uploadSectionMedia(
+  eventId: string,
+  sectionKey: string,
+  formData: FormData
+): Promise<{ error?: string; objectKey?: string }> {
+  try {
+    const file = formData.get('file') as File | null;
+    if (!file) return { error: 'No file provided' };
+
+    // File validation
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      return { error: 'Only JPEG, PNG, and WebP images are allowed.' };
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return { error: 'File size must be under 5MB.' };
+    }
+
+    const supabase = createServiceClient();
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // Verify invitation exists
+    const { data: invitation, error: invError } = await supabase
+      .from('wedding_invitations')
+      .select('id')
+      .eq('event_id', internalEventId)
+      .single();
+
+    if (invError || !invitation) {
+      return { error: 'Wedding invitation configuration not found for this event.' };
+    }
+
+    // Server-side path generation
+    const ext = file.name.split('.').pop();
+    const objectKey = `wedding-invitations/${internalEventId}/${sectionKey}/${Date.now()}-${Math.random().toString(36).substring(7)}.${ext}`;
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const result = await uploadMedia({
+      objectKey,
+      body: buffer,
+      contentType: file.type,
+    });
+
+    if ('error' in result) {
+      return { error: result.error };
+    }
+
+    return { objectKey: result.objectKey };
+  } catch (error: unknown) {
+    console.error('[uploadSectionMedia] error:', error);
+    return { error: 'Failed to upload media.' };
+  }
+}
+
+/**
+ * Safely deletes a media object if it matches the valid wedding-invitations prefix
+ * for the given event and section.
+ */
+export async function deleteSectionMedia(
+  eventId: string,
+  sectionKey: string,
+  objectKey: string
+): Promise<{ error?: string }> {
+  try {
+    const supabase = createServiceClient();
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // Strict path validation to prevent cross-event/cross-bucket deletion
+    const expectedPrefix = `wedding-invitations/${internalEventId}/${sectionKey}/`;
+    if (!objectKey.startsWith(expectedPrefix)) {
+      return { error: 'Invalid object key prefix.' };
+    }
+
+    const result = await deleteMedia(objectKey);
+    if (result.error) return { error: result.error };
+
+    return {};
+  } catch (error: unknown) {
+    console.error('[deleteSectionMedia] error:', error);
+    return { error: 'Failed to delete media.' };
   }
 }

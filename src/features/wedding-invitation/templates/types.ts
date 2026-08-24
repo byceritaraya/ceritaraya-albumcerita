@@ -51,7 +51,7 @@ export interface WeddingInvitationTemplate {
 export interface CoverSectionData {
   title?: string;
   subtitle?: string;
-  cover_image_url?: string;
+  cover_image_key?: string;
 }
 
 export interface CoupleSectionData {

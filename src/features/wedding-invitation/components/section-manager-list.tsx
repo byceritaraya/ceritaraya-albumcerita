@@ -18,14 +18,16 @@ import {
   useSortable
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Eye, EyeOff, Loader2 } from 'lucide-react';
-import { toggleSectionVisibility, reorderSections } from '../actions';
+import { GripVertical, Eye, EyeOff, Loader2, Pencil } from 'lucide-react';
+import { toggleSectionVisibility, reorderSections, updateSectionData } from '../actions';
+import { SectionEditorSheet } from '../section-editors/section-editor-sheet';
 
 interface SectionRecord {
   id: string;
   section_key: string;
   enabled: boolean;
   sort_order: number;
+  data: Record<string, unknown>;
 }
 
 interface SectionManagerListProps {
@@ -33,14 +35,24 @@ interface SectionManagerListProps {
   initialSections: SectionRecord[];
 }
 
+/** State for the currently open editor sheet */
+interface EditorSheetState {
+  sectionId: string;
+  sectionKey: string;
+  sectionLabel: string;
+  initialData: Record<string, unknown>;
+}
+
 function SortableItem({ 
   section,
   disabled,
-  onToggle 
+  onToggle,
+  onEdit,
 }: { 
   section: SectionRecord;
   disabled: boolean;
   onToggle: (id: string, enabled: boolean) => void;
+  onEdit: (section: SectionRecord) => void;
 }) {
   const {
     attributes,
@@ -69,10 +81,11 @@ function SortableItem({
             : 'border-gray-200'
       }`}
     >
-      <div className="flex items-center gap-3">
+      {/* Left: drag handle + section name */}
+      <div className="flex items-center gap-3 min-w-0">
         <button 
           type="button"
-          className={`p-1 text-gray-400 transition-colors ${disabled ? 'cursor-not-allowed' : 'hover:text-gray-600 cursor-grab active:cursor-grabbing'}`}
+          className={`p-1 text-gray-400 transition-colors flex-shrink-0 ${disabled ? 'cursor-not-allowed' : 'hover:text-gray-600 cursor-grab active:cursor-grabbing'}`}
           {...attributes} 
           {...listeners}
           aria-label="Drag handle"
@@ -80,31 +93,47 @@ function SortableItem({
         >
           <GripVertical className="w-5 h-5" />
         </button>
-        <span className="font-semibold text-gray-900 capitalize">
+        <span className="font-semibold text-gray-900 capitalize truncate">
           {section.section_key.replace(/_/g, ' ')}
         </span>
       </div>
       
-      <button
-        type="button"
-        onClick={() => onToggle(section.id, !section.enabled)}
-        disabled={disabled}
-        className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed ${
-          section.enabled 
-            ? 'bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 disabled:opacity-60' 
-            : 'bg-gray-100 text-gray-500 hover:bg-gray-200 border border-gray-200 disabled:opacity-60'
-        }`}
-      >
-        {section.enabled ? (
-          <>
-            <Eye className="w-4 h-4" /> Visible
-          </>
-        ) : (
-          <>
-            <EyeOff className="w-4 h-4" /> Hidden
-          </>
-        )}
-      </button>
+      {/* Right: visibility toggle + edit button */}
+      <div className="flex items-center gap-2 flex-shrink-0">
+        {/* Edit button */}
+        <button
+          type="button"
+          onClick={() => onEdit(section)}
+          disabled={disabled}
+          aria-label={`Edit ${section.section_key} section`}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm font-medium transition-colors border border-gray-200 bg-white text-gray-600 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          <Pencil className="w-3.5 h-3.5" />
+          Edit
+        </button>
+
+        {/* Visibility toggle */}
+        <button
+          type="button"
+          onClick={() => onToggle(section.id, !section.enabled)}
+          disabled={disabled}
+          className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed ${
+            section.enabled 
+              ? 'bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 disabled:opacity-60' 
+              : 'bg-gray-100 text-gray-500 hover:bg-gray-200 border border-gray-200 disabled:opacity-60'
+          }`}
+        >
+          {section.enabled ? (
+            <>
+              <Eye className="w-4 h-4" /> Visible
+            </>
+          ) : (
+            <>
+              <EyeOff className="w-4 h-4" /> Hidden
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }
@@ -112,6 +141,11 @@ function SortableItem({
 export function SectionManagerList({ eventId, initialSections }: SectionManagerListProps) {
   const [sections, setSections] = useState(initialSections);
   const [isMutating, setIsMutating] = useState(false);
+
+  // Editor sheet state — null = closed
+  const [editorSheet, setEditorSheet] = useState<EditorSheetState | null>(null);
+  const [isSavingContent, setIsSavingContent] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Always points to the current committed sections for correct rollback.
   // Using a ref avoids stale closure capture in async callbacks.
@@ -212,6 +246,58 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
     setIsMutating(false);
   }, [eventId, isMutating, sections]);
 
+  /** Open the editor sheet for the given section */
+  const handleEdit = useCallback((section: SectionRecord) => {
+    if (isMutating) return;
+    setSaveError(null);
+    setEditorSheet({
+      sectionId: section.id,
+      sectionKey: section.section_key,
+      sectionLabel: section.section_key,
+      initialData: section.data,
+    });
+  }, [isMutating]);
+
+  /** Close the editor sheet without saving */
+  const handleEditorClose = useCallback(() => {
+    if (isSavingContent) return;
+    setEditorSheet(null);
+    setSaveError(null);
+  }, [isSavingContent]);
+
+  /**
+   * Persist updated section data.
+   * No optimistic update — explicit save with clear loading state.
+   * On success: close sheet, update local data from server revalidation.
+   * On failure: keep sheet open, display error.
+   */
+  const handleEditorSave = useCallback(async (data: Record<string, unknown>) => {
+    if (!editorSheet || isSavingContent) return;
+
+    setIsSavingContent(true);
+    setSaveError(null);
+
+    const result = await updateSectionData(eventId, editorSheet.sectionId, data);
+
+    if (result.error) {
+      setSaveError(result.error);
+      setIsSavingContent(false);
+    } else {
+      // Update local section data immediately so the list reflects the new content
+      // even before the server revalidation propagates.
+      setSections(current =>
+        current.map(s =>
+          s.id === editorSheet.sectionId ? { ...s, data } : s
+        )
+      );
+      committedSectionsRef.current = committedSectionsRef.current.map(s =>
+        s.id === editorSheet.sectionId ? { ...s, data } : s
+      );
+      setIsSavingContent(false);
+      setEditorSheet(null);
+    }
+  }, [editorSheet, eventId, isSavingContent]);
+
   return (
     <div className="w-full relative">
       {isMutating && (
@@ -234,10 +320,25 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
               section={section}
               disabled={isMutating}
               onToggle={handleToggle}
+              onEdit={handleEdit}
             />
           ))}
         </SortableContext>
       </DndContext>
+
+      {/* Section editor sheet — rendered outside the DnD tree */}
+      {editorSheet && (
+        <SectionEditorSheet
+          eventId={eventId}
+          sectionKey={editorSheet.sectionKey}
+          sectionLabel={editorSheet.sectionLabel}
+          initialData={editorSheet.initialData}
+          isSaving={isSavingContent}
+          saveError={saveError}
+          onSave={handleEditorSave}
+          onClose={handleEditorClose}
+        />
+      )}
     </div>
   );
 }

@@ -178,8 +178,10 @@ export function WiWorkspace({ eventId, eventName, hasConfiguration, assignedTemp
                     id: r.id,
                     section_key: r.section_key,
                     enabled: r.enabled,
-                    sort_order: r.sort_order
+                    sort_order: r.sort_order,
+                    data: r.data
                   }))} 
+
                 />
               )}
             </div>

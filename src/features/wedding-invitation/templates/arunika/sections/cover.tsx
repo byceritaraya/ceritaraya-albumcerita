@@ -1,5 +1,6 @@
 import React from 'react';
 import { CoverSectionData } from '../../types';
+import { resolveMediaUrl } from '../../../utils/media';
 
 interface Props {
   data: Record<string, unknown>;
@@ -9,12 +10,16 @@ export function ArunikaCoverSection({ data }: Props) {
   // Cast data to specific shape at the component boundary
   const coverData = data as unknown as CoverSectionData;
 
+  // Defensive check for new key or fallback to old URL if data isn't migrated
+  const imageToResolve = coverData.cover_image_key || (data.cover_image_url as string | undefined);
+  const resolvedImageUrl = resolveMediaUrl(imageToResolve);
+
   return (
     <div className="flex flex-col items-center justify-center w-full h-full text-center px-6">
-      {coverData.cover_image_url ? (
+      {resolvedImageUrl ? (
         <div 
           className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat opacity-40"
-          style={{ backgroundImage: `url(${coverData.cover_image_url})` }}
+          style={{ backgroundImage: `url(${resolvedImageUrl})` }}
         />
       ) : (
         <div className="absolute inset-0 z-0 bg-stone-100" />
