@@ -21,6 +21,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Eye, EyeOff, Loader2, Pencil } from 'lucide-react';
 import { toggleSectionVisibility, reorderSections, updateSectionData } from '../actions';
 import { SectionEditorSheet } from '../section-editors/section-editor-sheet';
+import type { SectionEditorSaveResult } from '../section-editors/types';
 
 interface SectionRecord {
   id: string;
@@ -268,11 +269,20 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
   /**
    * Persist updated section data.
    * No optimistic update — explicit save with clear loading state.
-   * On success: close sheet, update local data from server revalidation.
-   * On failure: keep sheet open, display error.
+   *
+   * Returns a Promise<SectionEditorSaveResult> so the editor can:
+   * - On success: delete old replaced/removed S3 objects
+   * - On failure: roll back (delete) any newly uploaded S3 objects
+   *
+   * The sheet only closes after this function confirms success and
+   * updates local state. On failure the editor stays open.
    */
-  const handleEditorSave = useCallback(async (data: Record<string, unknown>) => {
-    if (!editorSheet || isSavingContent) return;
+  const handleEditorSave = useCallback(async (
+    data: Record<string, unknown>
+  ): Promise<SectionEditorSaveResult> => {
+    if (!editorSheet || isSavingContent) {
+      return { success: false, error: 'Save already in progress or editor not open.' };
+    }
 
     setIsSavingContent(true);
     setSaveError(null);
@@ -282,20 +292,25 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
     if (result.error) {
       setSaveError(result.error);
       setIsSavingContent(false);
-    } else {
-      // Update local section data immediately so the list reflects the new content
-      // even before the server revalidation propagates.
-      setSections(current =>
-        current.map(s =>
-          s.id === editorSheet.sectionId ? { ...s, data } : s
-        )
-      );
-      committedSectionsRef.current = committedSectionsRef.current.map(s =>
-        s.id === editorSheet.sectionId ? { ...s, data } : s
-      );
-      setIsSavingContent(false);
-      setEditorSheet(null);
+      // Return failure — editor will roll back newly uploaded S3 files
+      return { success: false, error: result.error };
     }
+
+    // Persistence confirmed — update local state immediately so the list
+    // reflects new content even before server revalidation propagates.
+    setSections(current =>
+      current.map(s =>
+        s.id === editorSheet.sectionId ? { ...s, data } : s
+      )
+    );
+    committedSectionsRef.current = committedSectionsRef.current.map(s =>
+      s.id === editorSheet.sectionId ? { ...s, data } : s
+    );
+    setIsSavingContent(false);
+    setEditorSheet(null);
+
+    // Return success — editor will now clean up old replaced/removed S3 objects
+    return { success: true };
   }, [editorSheet, eventId, isSavingContent]);
 
   return (

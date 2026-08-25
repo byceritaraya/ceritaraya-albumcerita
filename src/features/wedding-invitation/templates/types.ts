@@ -55,16 +55,10 @@ export interface CoverSectionData {
 }
 
 export interface CoupleSectionData {
-  bride?: {
-    name?: string;
-    full_name?: string;
-    image_url?: string;
-  };
-  groom?: {
-    name?: string;
-    full_name?: string;
-    image_url?: string;
-  };
+  bride_name?: string;
+  bride_image_key?: string;
+  groom_name?: string;
+  groom_image_key?: string;
 }
 
 export interface EventDetailsSectionData {

@@ -254,43 +254,167 @@ export async function reorderSections(
   }
 }
 
+// ── Section Validators ────────────────────────────────────────────────────────
+
 /**
- * Registry of server-side validators for section data payloads.
+ * Validator context provided to each section validator.
+ * Contains the resolved internal event UUID so validators can enforce
+ * that submitted image object keys belong to the correct event.
  */
-type ValidatorFn = (data: Record<string, unknown>) => { isValid: true; sanitizedData: Record<string, unknown> } | { isValid: false; error: string };
+interface ValidatorContext {
+  /** Resolved internal (UUID) event ID — used for cross-event key validation */
+  internalEventId: string;
+}
+
+type ValidationResult =
+  | { isValid: true; sanitizedData: Record<string, unknown> }
+  | { isValid: false; error: string };
+
+type ValidatorFn = (data: Record<string, unknown>, ctx: ValidatorContext) => ValidationResult;
+
+
+/**
+ * Validates that an image object key:
+ *  1. Is a non-empty string
+ *  2. Matches the expected `wedding-invitations/{internalEventId}/{sectionKey}/...` prefix
+ *  3. Does not contain path traversal sequences
+ */
+function validateImageKey(
+  value: unknown,
+  fieldName: string,
+  internalEventId: string,
+  sectionKey: string
+): ValidationResult | null {
+  if (value === undefined) return null; // not present — OK
+  if (typeof value !== 'string') {
+    return { isValid: false, error: `${fieldName} must be a string.` };
+  }
+  const trimmed = value.trim();
+  if (trimmed === '') return null; // empty string — will be omitted from sanitized output
+
+  // Reject path traversal
+  if (trimmed.includes('..') || trimmed.includes('//')) {
+    return { isValid: false, error: `${fieldName} contains an invalid path.` };
+  }
+
+  // Reject non-string-path characters that shouldn't appear in object keys
+  if (/[\x00-\x1f]/.test(trimmed)) {
+    return { isValid: false, error: `${fieldName} contains invalid characters.` };
+  }
+
+  // Enforce that the key belongs to the correct event and section
+  const expectedPrefix = `wedding-invitations/${internalEventId}/${sectionKey}/`;
+  if (!trimmed.startsWith(expectedPrefix)) {
+    return { isValid: false, error: `${fieldName} does not match the expected event/section prefix.` };
+  }
+
+  // Ensure the suffix (filename part) is non-empty and sane
+  const suffix = trimmed.slice(expectedPrefix.length);
+  if (!suffix || suffix.includes('/')) {
+    return { isValid: false, error: `${fieldName} has an invalid file name segment.` };
+  }
+
+  return null; // passes all checks
+}
 
 const sectionValidators: Record<string, ValidatorFn> = {
-  cover: (data) => {
+  /**
+   * Cover section validator.
+   * Allowed fields: title, subtitle, cover_image_key
+   * Image keys are validated against the caller's internalEventId.
+   */
+  cover: (data, ctx) => {
     const sanitized: Record<string, unknown> = {};
     const allowedFields = ['title', 'subtitle', 'cover_image_key'];
-    
-    // Reject unexpected fields
-    const keys = Object.keys(data);
-    for (const key of keys) {
+
+    // Whitelist enforcement — reject unexpected fields
+    for (const key of Object.keys(data)) {
       if (!allowedFields.includes(key)) {
         return { isValid: false, error: `Unexpected field '${key}' for cover section.` };
       }
+      // Reject nested objects and arrays
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
     }
-    
+
     if (data.title !== undefined) {
       if (typeof data.title !== 'string') return { isValid: false, error: 'title must be a string.' };
-      if (data.title.trim() !== '') sanitized.title = data.title.trim();
+      const t = data.title.trim();
+      if (t.length > 200) return { isValid: false, error: 'title must be 200 characters or fewer.' };
+      if (t) sanitized.title = t;
     }
     if (data.subtitle !== undefined) {
       if (typeof data.subtitle !== 'string') return { isValid: false, error: 'subtitle must be a string.' };
-      if (data.subtitle.trim() !== '') sanitized.subtitle = data.subtitle.trim();
+      const t = data.subtitle.trim();
+      if (t.length > 200) return { isValid: false, error: 'subtitle must be 200 characters or fewer.' };
+      if (t) sanitized.subtitle = t;
     }
     if (data.cover_image_key !== undefined) {
-      if (typeof data.cover_image_key !== 'string') return { isValid: false, error: 'cover_image_key must be a string.' };
-      if (data.cover_image_key.trim() !== '') sanitized.cover_image_key = data.cover_image_key.trim();
+      const keyError = validateImageKey(data.cover_image_key, 'cover_image_key', ctx.internalEventId, 'cover');
+      if (keyError !== null) return keyError;
+      const trimmed = (data.cover_image_key as string).trim();
+      if (trimmed) sanitized.cover_image_key = trimmed;
     }
-    
+
     return { isValid: true, sanitizedData: sanitized };
-  }
+  },
+
+  /**
+   * Couple section validator.
+   * Allowed fields: bride_name, bride_image_key, groom_name, groom_image_key
+   * All image keys are validated against the caller's internalEventId.
+   * Nested objects are rejected outright.
+   */
+  couple: (data, ctx) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['bride_name', 'bride_image_key', 'groom_name', 'groom_image_key'];
+
+    // Whitelist enforcement
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for couple section.` };
+      }
+      // Nested objects and arrays are never acceptable
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
+    }
+
+    // Name fields
+    for (const nameField of ['bride_name', 'groom_name'] as const) {
+      if (data[nameField] !== undefined) {
+        if (typeof data[nameField] !== 'string') {
+          return { isValid: false, error: `${nameField} must be a string.` };
+        }
+        const t = (data[nameField] as string).trim();
+        if (t.length > 200) {
+          return { isValid: false, error: `${nameField} must be 200 characters or fewer.` };
+        }
+        if (t) sanitized[nameField] = t;
+      }
+    }
+
+    // Image key fields — validated against event UUID and section prefix
+    for (const keyField of ['bride_image_key', 'groom_image_key'] as const) {
+      if (data[keyField] !== undefined) {
+        const keyError = validateImageKey(data[keyField], keyField, ctx.internalEventId, 'couple');
+        if (keyError !== null) return keyError;
+        const trimmed = (data[keyField] as string).trim();
+        if (trimmed) sanitized[keyField] = trimmed;
+      }
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
 };
 
 /**
  * Updates the JSONB `data` field of a specific wedding invitation section.
+ *
+ * Validation is context-aware: each validator receives the resolved
+ * internalEventId so it can enforce that submitted image object keys
+ * belong to the correct event (cross-event injection prevention).
  */
 export async function updateSectionData(
   eventId: string,
@@ -326,7 +450,9 @@ export async function updateSectionData(
     const validator = sectionValidators[sectionCheck.section_key];
     if (!validator) return { error: `Updates to section type '${sectionCheck.section_key}' are not supported yet.` };
 
-    const validationResult = validator(data);
+    // Pass the resolved internalEventId as context so validators can enforce
+    // per-event image key constraints.
+    const validationResult = validator(data, { internalEventId });
     if (!validationResult.isValid) return { error: `Validation failed: ${validationResult.error}` };
 
     const { error: updateError } = await supabase

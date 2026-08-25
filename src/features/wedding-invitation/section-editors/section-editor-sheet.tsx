@@ -3,6 +3,7 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { X, Pencil, Clock } from 'lucide-react';
 import { getSectionEditor } from './registry';
+import type { SectionEditorSaveResult } from './types';
 
 interface SectionEditorSheetProps {
   /** The public event identifier */
@@ -17,8 +18,12 @@ interface SectionEditorSheetProps {
   isSaving: boolean;
   /** Error from the last save attempt, if any */
   saveError: string | null;
-  /** Call with updated data to persist */
-  onSave: (data: Record<string, unknown>) => void;
+  /**
+   * Call with updated data to persist.
+   * Returns a Promise resolving to the persistence result so the editor
+   * can coordinate S3 cleanup after confirmed DB success/failure.
+   */
+  onSave: (data: Record<string, unknown>) => Promise<SectionEditorSaveResult>;
   /** Close without saving */
   onClose: () => void;
 }

@@ -1,5 +1,6 @@
 import type { SectionEditorComponent } from './types';
 import { CoverSectionEditor } from './cover-editor';
+import { CoupleSectionEditor } from './couple-editor';
 
 /**
  * Registry mapping section_key → editor component.
@@ -15,8 +16,8 @@ import { CoverSectionEditor } from './cover-editor';
  */
 const sectionEditorRegistry: Record<string, SectionEditorComponent> = {
   cover: CoverSectionEditor,
+  couple: CoupleSectionEditor,
   // Future editors added here, one at a time:
-  // couple: CoupleSectionEditor,
   // event_details: EventDetailsSectionEditor,
   // gallery: GallerySectionEditor,
   // location: LocationSectionEditor,
