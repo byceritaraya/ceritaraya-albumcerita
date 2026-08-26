@@ -1,4 +1,5 @@
 import { notFound } from 'next/navigation';
+import Link from 'next/link';
 import { createServiceClient } from '@/lib/supabase/service';
 import { getWeddingInvitationTemplate } from '@/features/wedding-invitation/templates/registry';
 
@@ -71,10 +72,23 @@ export default async function AdminWeddingInvitationPreviewPage({ params }: Page
   const Renderer = templateDefinition.Renderer;
 
   return (
-    <Renderer 
-      invitation={invitation as { id: string; event_id: string; status: string; }} 
-      sections={sections} 
-      preview={true} // True to show admin indicators
-    />
+    <>
+      <div className="absolute top-4 left-4 z-[9999]">
+        <Link 
+          href={`/admin/events/${eventId}/services/wedding-invitation`} 
+          className="inline-flex items-center justify-center rounded-full bg-black/40 hover:bg-black/70 backdrop-blur-md px-4 py-2 text-xs font-medium text-white transition-all shadow-lg border border-white/10"
+        >
+          <svg className="w-4 h-4 mr-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 19l-7-7m0 0l7-7m-7 7h18" />
+          </svg>
+          Back to Editor
+        </Link>
+      </div>
+      <Renderer 
+        invitation={invitation as { id: string; event_id: string; status: string; }} 
+        sections={sections} 
+        preview={true} // True to show admin indicators
+      />
+    </>
   );
 }

@@ -5,7 +5,7 @@ import { SectionNavigation } from './components/section-navigation';
 
 // Sections
 import { ArunikaCoverSection } from './sections/cover';
-import { ArunikaCoupleSection } from './sections/couple';
+import { getCoupleScenes } from './sections/couple';
 import { ArunikaEventDetailsSection } from './sections/event-details';
 import { ArunikaGallerySection } from './sections/gallery';
 import { ArunikaLocationSection } from './sections/location';
@@ -14,7 +14,6 @@ import { ArunikaClosingSection } from './sections/closing';
 
 const SECTION_COMPONENTS: Record<string, React.ComponentType<{ data: Record<string, unknown> }>> = {
   cover: ArunikaCoverSection,
-  couple: ArunikaCoupleSection,
   event_details: ArunikaEventDetailsSection,
   gallery: ArunikaGallerySection,
   location: ArunikaLocationSection,
@@ -28,6 +27,11 @@ export function ArunikaRenderer({ sections, preview = false }: WeddingInvitation
   const renderableScenes: React.ReactNode[] = [];
 
   for (const section of sections) {
+    if (section.section_key === 'couple') {
+      renderableScenes.push(...getCoupleScenes(section.data, section.section_key));
+      continue;
+    }
+
     const Component = SECTION_COMPONENTS[section.section_key];
     if (Component) {
       renderableScenes.push(
@@ -39,7 +43,7 @@ export function ArunikaRenderer({ sections, preview = false }: WeddingInvitation
   return (
     <ArunikaLayout>
       {preview && (
-        <div className="absolute top-4 left-4 z-50 bg-black/80 text-white text-[10px] font-mono px-2 py-1 rounded shadow-lg uppercase tracking-widest backdrop-blur-sm pointer-events-none">
+        <div className="absolute top-4 right-4 z-50 bg-black/80 text-white text-[10px] font-mono px-2 py-1 rounded shadow-lg uppercase tracking-widest backdrop-blur-sm pointer-events-none">
           Admin Preview Mode
         </div>
       )}

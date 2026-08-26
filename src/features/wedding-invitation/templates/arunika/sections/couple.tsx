@@ -2,14 +2,48 @@ import React from 'react';
 import type { CoupleSectionData } from '../../types';
 import { resolveMediaUrl } from '../../../utils/media';
 
-interface Props {
-  data: Record<string, unknown>;
+interface SceneProps {
+  type: 'bride' | 'groom';
+  name?: string;
+  imageUrl?: string | null;
+}
+
+function CoupleScene({ type, name, imageUrl }: SceneProps) {
+  const label = type === 'bride' ? 'THE BRIDE' : 'THE GROOM';
+  const defaultName = type === 'bride' ? 'Nama Mempelai Wanita' : 'Nama Mempelai Pria';
+
+  return (
+    <div className="relative w-full h-full min-h-[100svh] bg-stone-900 flex flex-col justify-end overflow-hidden">
+      {/* Background Image */}
+      {imageUrl && (
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src={imageUrl}
+          alt={name || label}
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      )}
+
+      {/* Gradient Overlay for Text Readability */}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent pointer-events-none" />
+
+      {/* Content Area (Bottom Left) */}
+      <div className="relative z-10 p-8 md:p-12 w-full flex flex-col justify-end text-left">
+        <p className="text-stone-300 tracking-[0.2em] text-xs md:text-sm font-sans uppercase mb-2">
+          {label}
+        </p>
+        <h2 className="text-4xl md:text-5xl lg:text-6xl font-serif text-white">
+          {name || defaultName}
+        </h2>
+      </div>
+    </div>
+  );
 }
 
 /**
- * ArunikaCoupleSection
+ * getCoupleScenes
  *
- * Renders bride and groom data from the canonical flat CoupleSectionData:
+ * Renders bride and groom data as independent full-screen scenes from the canonical flat CoupleSectionData:
  *   - bride_name, bride_image_key
  *   - groom_name, groom_image_key
  *
@@ -18,12 +52,11 @@ interface Props {
  * Legacy fallback (read-only, never written by the editor):
  *   If bride_image_key is absent, falls back to the old bride.image_url field.
  *   If groom_image_key is absent, falls back to the old groom.image_url field.
- *   This prevents broken rendering for any rows created before the flat schema.
  *
  * All fields are independently optional — partial data renders gracefully
  * and never crashes the renderer.
  */
-export function ArunikaCoupleSection({ data }: Props) {
+export function getCoupleScenes(data: Record<string, unknown>, sectionKey: string): React.ReactNode[] {
   // Cast to canonical flat type at the component boundary
   const couple = data as unknown as CoupleSectionData;
 
@@ -50,60 +83,19 @@ export function ArunikaCoupleSection({ data }: Props) {
   const hasGroom = groomName || groomImageUrl;
   const hasAny = hasBride || hasGroom;
 
-  return (
-    <div className="flex flex-col items-center justify-center w-full h-full bg-stone-50 text-center px-6 py-12">
-      <h2 className="text-xl md:text-2xl font-serif text-stone-800 mb-8">
-        Mempelai
-      </h2>
+  const scenes: React.ReactNode[] = [];
 
-      {hasAny ? (
-        <div className="flex flex-col md:flex-row items-center gap-12 w-full max-w-3xl justify-center">
-          {/* Bride */}
-          {hasBride && (
-            <div className="flex flex-col items-center flex-1">
-              <div className="w-32 h-32 md:w-40 md:h-40 rounded-full bg-stone-200 mb-4 overflow-hidden">
-                {brideImageUrl && (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={brideImageUrl}
-                    alt={brideName || 'Bride'}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-              <h3 className="text-lg font-serif text-stone-900">
-                {brideName || 'Nama Mempelai Wanita'}
-              </h3>
-            </div>
-          )}
+  if (!hasAny) {
+    return [];
+  }
 
-          {/* Separator — only shown when both sides present */}
-          {hasBride && hasGroom && (
-            <div className="text-2xl font-serif text-stone-400 italic">&amp;</div>
-          )}
+  if (hasBride) {
+    scenes.push(<CoupleScene key={`${sectionKey}-bride`} type="bride" name={brideName} imageUrl={brideImageUrl} />);
+  }
 
-          {/* Groom */}
-          {hasGroom && (
-            <div className="flex flex-col items-center flex-1">
-              <div className="w-32 h-32 md:w-40 md:h-40 rounded-full bg-stone-200 mb-4 overflow-hidden">
-                {groomImageUrl && (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img
-                    src={groomImageUrl}
-                    alt={groomName || 'Groom'}
-                    className="w-full h-full object-cover"
-                  />
-                )}
-              </div>
-              <h3 className="text-lg font-serif text-stone-900">
-                {groomName || 'Nama Mempelai Pria'}
-              </h3>
-            </div>
-          )}
-        </div>
-      ) : (
-        <p className="text-sm text-stone-400 italic">Data mempelai belum diisi.</p>
-      )}
-    </div>
-  );
+  if (hasGroom) {
+    scenes.push(<CoupleScene key={`${sectionKey}-groom`} type="groom" name={groomName} imageUrl={groomImageUrl} />);
+  }
+
+  return scenes;
 }
