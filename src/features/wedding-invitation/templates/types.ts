@@ -63,10 +63,12 @@ export interface CoupleSectionData {
 
 export interface EventDetailsSectionData {
   title?: string;
+  /** Stored canonically as YYYY-MM-DD. Renderer formats for display. */
   date?: string;
-  time?: string;
   venue?: string;
   address?: string;
+  /** Full Google Maps place/directions URL (https only). */
+  google_maps_url?: string;
 }
 
 export interface GallerySectionData {
