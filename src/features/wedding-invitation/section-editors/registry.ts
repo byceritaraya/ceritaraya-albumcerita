@@ -2,6 +2,7 @@ import type { SectionEditorComponent } from './types';
 import { CoverSectionEditor } from './cover-editor';
 import { CoupleSectionEditor } from './couple-editor';
 import { EventDetailsSectionEditor } from './event-details-editor';
+import { GallerySectionEditor } from './gallery-editor';
 
 /**
  * Registry mapping section_key → editor component.
@@ -19,8 +20,8 @@ const sectionEditorRegistry: Record<string, SectionEditorComponent> = {
   cover: CoverSectionEditor,
   couple: CoupleSectionEditor,
   event_details: EventDetailsSectionEditor,
+  gallery: GallerySectionEditor,
   // Future editors added here, one at a time:
-  // gallery: GallerySectionEditor,
   // location: LocationSectionEditor,
   // closing: ClosingSectionEditor,
 };

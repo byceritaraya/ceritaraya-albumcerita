@@ -498,6 +498,54 @@ const sectionValidators: Record<string, ValidatorFn> = {
 
     return { isValid: true, sanitizedData: sanitized };
   },
+
+  /**
+   * Gallery section validator.
+   * Allowed fields: image_keys
+   * All image keys are validated against the caller's internalEventId.
+   */
+  gallery: (data, ctx) => {
+    const allowedFields = ['image_keys'];
+
+    // Whitelist enforcement
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for gallery section.` };
+      }
+    }
+
+    if (data.image_keys !== undefined) {
+      if (!Array.isArray(data.image_keys)) {
+        return { isValid: false, error: 'image_keys must be an array.' };
+      }
+      if (data.image_keys.length > 20) {
+        return { isValid: false, error: 'Gallery may contain at most 20 images.' };
+      }
+
+      const sanitizedKeys: string[] = [];
+      const seenKeys = new Set<string>();
+
+      for (let i = 0; i < data.image_keys.length; i++) {
+        const item = data.image_keys[i];
+        
+        // validateImageKey will handle non-string checking, path traversal, etc.
+        const keyError = validateImageKey(item, `image_keys[${i}]`, ctx.internalEventId, 'gallery');
+        if (keyError !== null) return keyError;
+
+        const trimmed = (item as string).trim();
+        if (trimmed) {
+          if (seenKeys.has(trimmed)) {
+            return { isValid: false, error: `Duplicate key found: ${trimmed}` };
+          }
+          seenKeys.add(trimmed);
+          sanitizedKeys.push(trimmed);
+        }
+      }
+      return { isValid: true, sanitizedData: { image_keys: sanitizedKeys } };
+    }
+
+    return { isValid: true, sanitizedData: {} };
+  },
 };
 
 /**

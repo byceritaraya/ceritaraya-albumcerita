@@ -72,7 +72,7 @@ export interface EventDetailsSectionData {
 }
 
 export interface GallerySectionData {
-  images?: string[];
+  image_keys?: string[];
 }
 
 export interface LocationSectionData {
