@@ -12,23 +12,51 @@ import { ArunikaLocationSection } from './sections/location';
 import { ArunikaWishesSection } from './sections/wishes';
 import { ArunikaClosingSection } from './sections/closing';
 
-const SECTION_COMPONENTS: Record<string, React.ComponentType<{ data: Record<string, unknown> }>> = {
+// Generic section component type (only data prop) for the registry
+type GenericSectionComponent = React.ComponentType<{ data: Record<string, unknown> }>;
+
+const SECTION_COMPONENTS: Record<string, GenericSectionComponent> = {
   cover: ArunikaCoverSection,
-  event_details: ArunikaEventDetailsSection,
   gallery: ArunikaGallerySection,
-  location: ArunikaLocationSection,
-  wishes: ArunikaWishesSection as React.ComponentType<{ data: Record<string, unknown> }>, // Type override because wishes doesn't use data prop currently
+  wishes: ArunikaWishesSection as GenericSectionComponent, // wishes doesn't use data prop currently
   closing: ArunikaClosingSection,
 };
 
 export function ArunikaRenderer({ sections, preview = false }: WeddingInvitationRendererProps) {
-  
+
   // Create an array of renderable React nodes
   const renderableScenes: React.ReactNode[] = [];
+
+  // Extract data for cross-section fallback logic (read-only, no mutation)
+  const eventDetailsData = sections.find(s => s.section_key === 'event_details')?.data || {};
+  const locationData = sections.find(s => s.section_key === 'location')?.data || {};
 
   for (const section of sections) {
     if (section.section_key === 'couple') {
       renderableScenes.push(...getCoupleScenes(section.data, section.section_key));
+      continue;
+    }
+
+    // event_details and location have extended prop signatures; render them explicitly
+    if (section.section_key === 'event_details') {
+      renderableScenes.push(
+        <ArunikaEventDetailsSection
+          key={section.section_key}
+          data={section.data}
+          locationData={locationData}
+        />
+      );
+      continue;
+    }
+
+    if (section.section_key === 'location') {
+      renderableScenes.push(
+        <ArunikaLocationSection
+          key={section.section_key}
+          data={section.data}
+          legacyEventDetailsData={eventDetailsData}
+        />
+      );
       continue;
     }
 
@@ -47,7 +75,7 @@ export function ArunikaRenderer({ sections, preview = false }: WeddingInvitation
           Admin Preview Mode
         </div>
       )}
-      
+
       <SectionNavigation>
         {renderableScenes}
       </SectionNavigation>

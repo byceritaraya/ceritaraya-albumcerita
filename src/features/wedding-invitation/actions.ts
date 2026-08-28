@@ -410,31 +410,21 @@ const sectionValidators: Record<string, ValidatorFn> = {
 
   /**
    * Event details section validator.
-   * Allowed fields: title, date, venue, address, google_maps_url
-   * No image keys — this section contains only text content.
-   *
-   * Date format: YYYY-MM-DD (output of <input type="date">), or empty to omit.
-   *   Renderer formats for display — stored value is never a display string.
-   * Time is explicitly NOT supported and will be rejected as an unexpected field.
-   * google_maps_url must be a valid http/https URL, or empty to omit.
-   * Nested objects and arrays are never acceptable.
+   * Allowed fields: title, date, time, timezone, background_image_key
    */
-  event_details: (data) => {
+  event_details: (data, ctx) => {
     const sanitized: Record<string, unknown> = {};
-    const allowedFields = ['title', 'date', 'venue', 'address', 'google_maps_url'];
+    const allowedFields = ['title', 'date', 'time', 'timezone', 'background_image_key'];
 
-    // Whitelist enforcement — reject unexpected fields (including legacy `time`)
     for (const key of Object.keys(data)) {
       if (!allowedFields.includes(key)) {
         return { isValid: false, error: `Unexpected field '${key}' for event_details section.` };
       }
-      // Reject nested objects and arrays
       if (typeof data[key] === 'object' && data[key] !== null) {
         return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
       }
     }
 
-    // title — free text, max 200 chars
     if (data.title !== undefined) {
       if (typeof data.title !== 'string') return { isValid: false, error: 'title must be a string.' };
       const t = data.title.trim();
@@ -442,7 +432,6 @@ const sectionValidators: Record<string, ValidatorFn> = {
       if (t) sanitized.title = t;
     }
 
-    // date — must be YYYY-MM-DD or empty
     if (data.date !== undefined) {
       if (typeof data.date !== 'string') return { isValid: false, error: 'date must be a string.' };
       const t = data.date.trim();
@@ -450,7 +439,6 @@ const sectionValidators: Record<string, ValidatorFn> = {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) {
           return { isValid: false, error: 'date must be in YYYY-MM-DD format.' };
         }
-        // Basic calendar sanity (suffix T00:00:00Z forces UTC date-only parse)
         const parsed = new Date(t + 'T00:00:00Z');
         if (isNaN(parsed.getTime())) {
           return { isValid: false, error: 'date is not a valid calendar date.' };
@@ -459,41 +447,35 @@ const sectionValidators: Record<string, ValidatorFn> = {
       }
     }
 
-    // venue — free text, max 300 chars
-    if (data.venue !== undefined) {
-      if (typeof data.venue !== 'string') return { isValid: false, error: 'venue must be a string.' };
-      const t = data.venue.trim();
-      if (t.length > 300) return { isValid: false, error: 'venue must be 300 characters or fewer.' };
-      if (t) sanitized.venue = t;
-    }
-
-    // address — free text, max 500 chars
-    if (data.address !== undefined) {
-      if (typeof data.address !== 'string') return { isValid: false, error: 'address must be a string.' };
-      const t = data.address.trim();
-      if (t.length > 500) return { isValid: false, error: 'address must be 500 characters or fewer.' };
-      if (t) sanitized.address = t;
-    }
-
-    // google_maps_url — must be a valid http/https URL, or empty to omit
-    if (data.google_maps_url !== undefined) {
-      if (typeof data.google_maps_url !== 'string') {
-        return { isValid: false, error: 'google_maps_url must be a string.' };
-      }
-      const t = data.google_maps_url.trim();
+    if (data.time !== undefined) {
+      if (typeof data.time !== 'string') return { isValid: false, error: 'time must be a string.' };
+      const t = data.time.trim();
       if (t !== '') {
-        let parsed: URL;
-        try {
-          parsed = new URL(t);
-        } catch {
-          return { isValid: false, error: 'google_maps_url is not a valid URL.' };
+        if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(t)) {
+          return { isValid: false, error: 'time must be in HH:mm format.' };
         }
-        // Only http and https schemes are permitted
-        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-          return { isValid: false, error: 'google_maps_url must use http or https.' };
-        }
-        sanitized.google_maps_url = t;
+        sanitized.time = t;
       }
+    }
+
+    if (data.timezone !== undefined) {
+      if (typeof data.timezone !== 'string') return { isValid: false, error: 'timezone must be a string.' };
+      const t = data.timezone.trim();
+      if (t !== '') {
+        if (t !== 'Asia/Makassar') {
+          return { isValid: false, error: 'timezone must be Asia/Makassar for this phase.' };
+        }
+        sanitized.timezone = t;
+      }
+    } else {
+      sanitized.timezone = 'Asia/Makassar'; // default
+    }
+
+    if (data.background_image_key !== undefined) {
+      const keyError = validateImageKey(data.background_image_key, 'background_image_key', ctx.internalEventId, 'event_details');
+      if (keyError !== null) return keyError;
+      const trimmed = (data.background_image_key as string).trim();
+      if (trimmed) sanitized.background_image_key = trimmed;
     }
 
     return { isValid: true, sanitizedData: sanitized };
@@ -545,6 +527,55 @@ const sectionValidators: Record<string, ValidatorFn> = {
     }
 
     return { isValid: true, sanitizedData: {} };
+  },
+
+  location: (data) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['venue', 'address', 'google_maps_url'];
+
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for location section.` };
+      }
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
+    }
+
+    if (data.venue !== undefined) {
+      if (typeof data.venue !== 'string') return { isValid: false, error: 'venue must be a string.' };
+      const t = data.venue.trim();
+      if (t.length > 300) return { isValid: false, error: 'venue must be 300 characters or fewer.' };
+      if (t) sanitized.venue = t;
+    }
+
+    if (data.address !== undefined) {
+      if (typeof data.address !== 'string') return { isValid: false, error: 'address must be a string.' };
+      const t = data.address.trim();
+      if (t.length > 500) return { isValid: false, error: 'address must be 500 characters or fewer.' };
+      if (t) sanitized.address = t;
+    }
+
+    if (data.google_maps_url !== undefined) {
+      if (typeof data.google_maps_url !== 'string') {
+        return { isValid: false, error: 'google_maps_url must be a string.' };
+      }
+      const t = data.google_maps_url.trim();
+      if (t !== '') {
+        let parsed: URL;
+        try {
+          parsed = new URL(t);
+        } catch {
+          return { isValid: false, error: 'google_maps_url is not a valid URL.' };
+        }
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return { isValid: false, error: 'google_maps_url must use http or https.' };
+        }
+        sanitized.google_maps_url = t;
+      }
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
   },
 };
 

@@ -63,12 +63,20 @@ export interface CoupleSectionData {
 
 export interface EventDetailsSectionData {
   title?: string;
-  /** Stored canonically as YYYY-MM-DD. Renderer formats for display. */
+  /**
+   * Canonically stored as YYYY-MM-DD.
+   */
   date?: string;
-  venue?: string;
-  address?: string;
-  /** Full Google Maps place/directions URL (https only). */
-  google_maps_url?: string;
+  /**
+   * Canonically stored as HH:mm.
+   */
+  time?: string;
+  /**
+   * IANA timezone.
+   * For this phase, default to Asia/Makassar.
+   */
+  timezone?: string;
+  background_image_key?: string;
 }
 
 export interface GallerySectionData {
@@ -78,9 +86,7 @@ export interface GallerySectionData {
 export interface LocationSectionData {
   venue?: string;
   address?: string;
-  map_url?: string;
-  latitude?: number;
-  longitude?: number;
+  google_maps_url?: string;
 }
 
 // Empty for now, pulls from wedding_wishes table

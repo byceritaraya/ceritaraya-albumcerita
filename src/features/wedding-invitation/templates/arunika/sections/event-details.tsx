@@ -1,109 +1,110 @@
 import React from 'react';
-import { EventDetailsSectionData } from '../../types';
+import { EventDetailsSectionData, LocationSectionData } from '../../types';
+import { resolveMediaUrl } from '../../../utils/media';
+import { CountdownTimer } from './countdown-timer';
 
 interface Props {
   data: Record<string, unknown>;
+  locationData?: Record<string, unknown>;
 }
 
-/**
- * Formats a YYYY-MM-DD date string into Indonesian long-form date.
- *
- * Parsing approach to avoid timezone-shift bugs:
- *   - Split the string into year/month/day integers directly.
- *   - Construct a Date using the Date.UTC() form so the date object
- *     represents midnight UTC on that calendar date.
- *   - Format with Intl.DateTimeFormat('id-ID', { timeZone: 'UTC', ... })
- *     so the formatter reads back the UTC date, not a local-shifted date.
- *
- * Result: "Sabtu, 27 September 2026"
- * Returns null if the input is absent, empty, or malformed.
- */
-function formatDateIndonesian(dateStr: string | undefined): string | null {
-  if (!dateStr) return null;
-  const trimmed = dateStr.trim();
-  if (!trimmed) return null;
-
-  // Must match YYYY-MM-DD exactly
-  const match = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!match) return null;
-
-  const year = parseInt(match[1], 10);
-  const month = parseInt(match[2], 10) - 1; // Date.UTC months are 0-indexed
-  const day = parseInt(match[3], 10);
-
-  const utcMs = Date.UTC(year, month, day);
-  if (isNaN(utcMs)) return null;
-
-  const date = new Date(utcMs);
-
-  try {
-    return new Intl.DateTimeFormat('id-ID', {
-      timeZone: 'UTC',        // Read the UTC date, not local time
-      weekday: 'long',        // "Sabtu"
-      day: 'numeric',         // "27"
-      month: 'long',          // "September"
-      year: 'numeric',        // "2026"
-    }).format(date);
-  } catch {
-    // Intl not available in this environment — fall back to raw string
-    return trimmed;
-  }
-}
-
-export function ArunikaEventDetailsSection({ data }: Props) {
+export function ArunikaEventDetailsSection({ data, locationData }: Props) {
   const eventData = data as unknown as EventDetailsSectionData;
+  const locData = (locationData || {}) as unknown as LocationSectionData;
 
-  const formattedDate = formatDateIndonesian(eventData.date);
+  const bgUrl = resolveMediaUrl(eventData.background_image_key);
+  
+  // Calculate Target Epoch
+  let targetEpochMs: number | null = null;
+  if (eventData.date && eventData.time) {
+    // Format YYYY-MM-DDTHH:mm:00+08:00 (Asia/Makassar)
+    const dateStr = `${eventData.date}T${eventData.time}:00+08:00`;
+    const time = new Date(dateStr).getTime();
+    if (!isNaN(time)) {
+      targetEpochMs = time;
+    }
+  }
+
+  // Build Calendar URL
+  let calendarUrl: string | null = null;
+  if (targetEpochMs) {
+    const startUtc = new Date(targetEpochMs);
+    const endUtc = new Date(targetEpochMs + 2 * 60 * 60 * 1000); // Assume 2 hour duration
+
+    const formatGoogleDate = (d: Date) => {
+      return d.getUTCFullYear() +
+        String(d.getUTCMonth() + 1).padStart(2, '0') +
+        String(d.getUTCDate()).padStart(2, '0') + 'T' +
+        String(d.getUTCHours()).padStart(2, '0') +
+        String(d.getUTCMinutes()).padStart(2, '0') +
+        String(d.getUTCSeconds()).padStart(2, '0') + 'Z';
+    };
+
+    const dates = `${formatGoogleDate(startUtc)}/${formatGoogleDate(endUtc)}`;
+    
+    // Resolve venue and address from locationData OR legacy eventData (field-by-field fallback)
+    // We read unknown fields from eventData as a string-keyed record — safe, no mutation.
+    const legacyEventData = eventData as unknown as Record<string, string | undefined>;
+    const resolvedVenue = locData.venue || legacyEventData['venue'] || '';
+    const resolvedAddress = locData.address || legacyEventData.address || '';
+    
+    let locationString = resolvedVenue;
+    if (resolvedAddress) {
+      locationString += locationString ? `, ${resolvedAddress}` : resolvedAddress;
+    }
+
+    const params = new URLSearchParams();
+    params.append('action', 'TEMPLATE');
+    params.append('text', eventData.title || 'Wedding Event');
+    params.append('dates', dates);
+    
+    if (locationString) {
+      params.append('location', locationString);
+    }
+    
+    // Using ctz isn't strictly necessary when providing UTC times, but it sets the calendar UI timezone correctly
+    params.append('ctz', 'Asia/Makassar');
+
+    calendarUrl = `https://calendar.google.com/calendar/render?${params.toString()}`;
+  }
 
   return (
-    <div className="flex flex-col items-center justify-center w-full h-full bg-white text-center px-6 py-12">
-      <h2 className="text-xl md:text-2xl font-serif text-stone-800 mb-6">
-        {eventData.title || 'Acara Pernikahan'}
-      </h2>
+    <div className="relative flex flex-col items-center justify-center w-full h-[100svh] overflow-hidden bg-stone-900">
+      {/* Background */}
+      {bgUrl ? (
+        <img 
+          src={bgUrl} 
+          alt="Background" 
+          className="absolute inset-0 w-full h-full object-cover"
+        />
+      ) : (
+        <div className="absolute inset-0 w-full h-full bg-stone-800" />
+      )}
+      
+      {/* Overlay */}
+      <div className="absolute inset-0 bg-black/40" />
 
-      <div className="flex flex-col gap-4 text-stone-700 max-w-md w-full">
-        {/* Date — only rendered when a date is present */}
-        {formattedDate && (
-          <div>
-            <h3 className="text-sm font-semibold tracking-wider uppercase text-stone-400 mb-1">Tanggal</h3>
-            <p className="text-lg font-serif">{formattedDate}</p>
+      {/* Content */}
+      <div className="relative z-10 flex flex-col items-center justify-center w-full px-6 py-12 text-center text-white">
+        <h2 className="text-2xl md:text-3xl font-serif mb-12 tracking-wide uppercase">
+          {eventData.title || 'Save The Date'}
+        </h2>
+
+        {targetEpochMs && (
+          <div className="mb-16 w-full">
+            <CountdownTimer targetEpochMs={targetEpochMs} />
           </div>
         )}
 
-        {/* Venue + Address */}
-        <div>
-          <h3 className="text-sm font-semibold tracking-wider uppercase text-stone-400 mb-1">Tempat</h3>
-          <p className="text-lg font-serif font-medium">{eventData.venue || 'Nama Venue'}</p>
-          <p className="text-sm text-stone-500 mt-1">{eventData.address || 'Alamat Venue'}</p>
-        </div>
-
-        {/* Google Maps CTA — only rendered when a URL is present */}
-        {eventData.google_maps_url && (
-          <div className="mt-2">
-            <a
-              href={eventData.google_maps_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-700 hover:bg-stone-50 transition-colors"
-            >
-              {/* Map-pin icon — inline SVG so no extra dependency is needed */}
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                className="w-4 h-4 text-stone-500 flex-shrink-0"
-                aria-hidden="true"
-              >
-                <path d="M20 10c0 6-8 13-8 13s-8-7-8-13a8 8 0 0 1 16 0Z" />
-                <circle cx="12" cy="10" r="3" />
-              </svg>
-              Buka Rute di Google Maps
-            </a>
-          </div>
+        {calendarUrl && (
+          <a
+            href={calendarUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-8 py-3.5 bg-white/10 hover:bg-white/20 border border-white/30 text-white text-sm font-medium tracking-widest uppercase transition-colors"
+          >
+            Add to Calendar
+          </a>
         )}
       </div>
     </div>

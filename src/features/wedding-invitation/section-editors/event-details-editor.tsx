@@ -1,35 +1,35 @@
 'use client';
 
 import { useState } from 'react';
-import { Calendar, Link, MapPin, Type } from 'lucide-react';
+import { Calendar, Type, Clock } from 'lucide-react';
 import type { SectionEditorProps } from './types';
 import type { EventDetailsSectionData } from '../templates/types';
+import { ImageUpload } from '../components/image-upload';
+import { uploadSectionMedia, deleteSectionMedia } from '../actions';
 
 /**
- * Event Details Section Editor
+ * Event Details Section Editor (Countdown)
  *
  * Edits the canonical EventDetailsSectionData fields:
- *   - title          (string, optional) — ceremony/event name
- *   - date           (string, optional) — stored as YYYY-MM-DD from <input type="date">
- *                    The renderer formats this into Indonesian long date for display.
- *   - venue          (string, optional) — venue/location name
- *   - address        (string, optional) — venue address
- *   - google_maps_url (string, optional) — full Google Maps URL for directions CTA
+ *   - title                (string, optional)
+ *   - date                 (string, optional) — YYYY-MM-DD
+ *   - time                 (string, optional) — HH:mm
+ *   - timezone             (string, default Asia/Makassar)
+ *   - background_image_key (S3 object key, optional)
  *
- * No media uploads. The save flow is synchronous (no file upload step):
- * 1. Guard against double-submit (isSaving).
- * 2. Build canonical EventDetailsSectionData payload (omit empty fields).
- * 3. Await onSave(payload) → SectionEditorSaveResult.
- * 4. On failure: surface result.error, keep editor open.
- * 5. On success: editor closes via SectionManagerList.
- *
- * Date contract:
- *   <input type="date"> produces "YYYY-MM-DD" (ISO 8601 date only, no timezone).
- *   Stored verbatim. The Arunika renderer formats it as Indonesian long date
- *   ("Sabtu, 27 September 2026") using Intl.DateTimeFormat('id-ID').
- *   No timezone conversion occurs in the editor.
+ * Transactional save flow:
+ * 1. Guard against double-submit (isSaving || isUploading).
+ * 2. Upload pending new file → track its key in newlyUploadedKeys.
+ * 3. If upload fails: best-effort delete newlyUploadedKeys, show error, abort.
+ * 4. Build canonical EventDetailsSectionData payload.
+ * 5. Await onSave(payload) → get SectionEditorSaveResult.
+ * 6. If result.success: best-effort delete old replaced/removed object key.
+ * 7. If result.success === false: best-effort delete newlyUploadedKeys,
+ *    show result.error, keep editor open.
  */
 export function EventDetailsSectionEditor({
+  eventId,
+  sectionKey,
   initialData,
   isSaving,
   onSave,
@@ -39,34 +39,95 @@ export function EventDetailsSectionEditor({
 
   const [title, setTitle] = useState(initial.title ?? '');
   const [date, setDate] = useState(initial.date ?? '');
-  const [venue, setVenue] = useState(initial.venue ?? '');
-  const [address, setAddress] = useState(initial.address ?? '');
-  const [googleMapsUrl, setGoogleMapsUrl] = useState(initial.google_maps_url ?? '');
+  const [time, setTime] = useState(initial.time ?? '');
+  
+  // Background Image
+  const [coverImageKey, setCoverImageKey] = useState<string | null>(
+    initial.background_image_key ?? null
+  );
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
 
+  const [isUploading, setIsUploading] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const bestEffortDelete = (keys: string[]) => {
+    for (const key of keys) {
+      deleteSectionMedia(eventId, sectionKey, key).catch((err) =>
+        console.error('[EventDetailsSectionEditor] best-effort S3 cleanup failed:', key, err)
+      );
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSaving) return;
+    if (isSaving || isUploading) return;
 
     setSaveError(null);
 
-    // Build canonical payload — omit empty optional fields
-    const payload: EventDetailsSectionData = {};
+    const newlyUploadedKeys: string[] = [];
+    let finalObjectKey: string | null;
+
+    if (pendingFile) {
+      setIsUploading(true);
+      const formData = new FormData();
+      formData.append('file', pendingFile);
+
+      const uploadResult = await uploadSectionMedia(eventId, sectionKey, formData);
+      setIsUploading(false);
+
+      if (uploadResult.error || !uploadResult.objectKey) {
+        bestEffortDelete(newlyUploadedKeys);
+        setSaveError(uploadResult.error ?? 'Upload failed. Please try again.');
+        return;
+      }
+
+      newlyUploadedKeys.push(uploadResult.objectKey);
+      finalObjectKey = uploadResult.objectKey;
+    } else {
+      finalObjectKey = coverImageKey?.startsWith('blob:') ? null : coverImageKey;
+    }
+
+    const payload: EventDetailsSectionData = {
+      timezone: 'Asia/Makassar', // Default timezone for this phase
+    };
+
     if (title.trim()) payload.title = title.trim();
     if (date.trim()) payload.date = date.trim();
-    if (venue.trim()) payload.venue = venue.trim();
-    if (address.trim()) payload.address = address.trim();
-    if (googleMapsUrl.trim()) payload.google_maps_url = googleMapsUrl.trim();
+    if (time.trim()) payload.time = time.trim();
+    if (finalObjectKey && !finalObjectKey.startsWith('blob:')) {
+      payload.background_image_key = finalObjectKey;
+    }
+
+    const oldPersistedKey =
+      typeof initial.background_image_key === 'string' && initial.background_image_key
+        ? initial.background_image_key
+        : null;
 
     const result = await onSave(payload as Record<string, unknown>);
 
-    if (!result.success) {
+    if (result.success) {
+      if (oldPersistedKey && oldPersistedKey !== payload.background_image_key) {
+        deleteSectionMedia(eventId, sectionKey, oldPersistedKey).catch((err) =>
+          console.error('[EventDetailsSectionEditor] post-save old-file cleanup failed:', oldPersistedKey, err)
+        );
+      }
+    } else {
+      bestEffortDelete(newlyUploadedKeys);
       setSaveError(result.error ?? 'Save failed. Please try again.');
     }
-    // On success: SectionManagerList closes the editor automatically.
   };
 
+  const handleImageChange = (file: File | null, previewUrl: string | null) => {
+    setPendingFile(file);
+    setSaveError(null);
+    if (file && previewUrl) {
+      setCoverImageKey(previewUrl);
+    } else {
+      setCoverImageKey(null);
+    }
+  };
+
+  const isDisabled = isSaving || isUploading;
   const inputClass =
     'w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors';
   const labelClass =
@@ -81,6 +142,21 @@ export function EventDetailsSectionEditor({
           </div>
         )}
 
+        {/* Background Image Upload */}
+        <div>
+          <label className={labelClass}>
+            Background Image
+          </label>
+          <ImageUpload
+            value={coverImageKey || undefined}
+            onChange={handleImageChange}
+            disabled={isDisabled}
+          />
+          <p className="mt-1 text-xs text-gray-400">
+            JPEG, PNG, or WebP up to 5 MB. Will be displayed as a full-screen background behind the countdown.
+          </p>
+        </div>
+
         {/* Title */}
         <div>
           <label htmlFor="event-details-title" className={labelClass}>
@@ -92,13 +168,13 @@ export function EventDetailsSectionEditor({
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            disabled={isSaving}
-            placeholder="e.g. Resepsi Pernikahan"
+            disabled={isDisabled}
+            placeholder="e.g. Save The Date"
             maxLength={200}
             className={inputClass}
           />
           <p className="mt-1 text-xs text-gray-400">
-            The ceremony or reception name shown as the section heading.
+            The main heading for the countdown section.
           </p>
         </div>
 
@@ -113,73 +189,27 @@ export function EventDetailsSectionEditor({
             type="date"
             value={date}
             onChange={(e) => setDate(e.target.value)}
-            disabled={isSaving}
+            disabled={isDisabled}
             className={inputClass}
           />
-          <p className="mt-1 text-xs text-gray-400">
-            Will be displayed as &quot;Sabtu, 27 September 2026&quot; on the invitation.
-          </p>
         </div>
 
-        {/* Venue */}
+        {/* Time */}
         <div>
-          <label htmlFor="event-details-venue" className={labelClass}>
-            <MapPin className="w-3.5 h-3.5" />
-            Venue
+          <label htmlFor="event-details-time" className={labelClass}>
+            <Clock className="w-3.5 h-3.5" />
+            Time
           </label>
           <input
-            id="event-details-venue"
-            type="text"
-            value={venue}
-            onChange={(e) => setVenue(e.target.value)}
-            disabled={isSaving}
-            placeholder="e.g. Gedung Serbaguna Nusantara"
-            maxLength={300}
+            id="event-details-time"
+            type="time"
+            value={time}
+            onChange={(e) => setTime(e.target.value)}
+            disabled={isDisabled}
             className={inputClass}
           />
           <p className="mt-1 text-xs text-gray-400">
-            Venue or location name displayed prominently.
-          </p>
-        </div>
-
-        {/* Address */}
-        <div>
-          <label htmlFor="event-details-address" className={labelClass}>
-            <MapPin className="w-3.5 h-3.5" />
-            Address
-          </label>
-          <textarea
-            id="event-details-address"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            disabled={isSaving}
-            placeholder="e.g. Jl. Sudirman No. 123, Jakarta Selatan"
-            maxLength={500}
-            rows={3}
-            className={`${inputClass} resize-none`}
-          />
-          <p className="mt-1 text-xs text-gray-400">
-            Full venue address shown in smaller text beneath the venue name.
-          </p>
-        </div>
-
-        {/* Google Maps URL */}
-        <div>
-          <label htmlFor="event-details-maps-url" className={labelClass}>
-            <Link className="w-3.5 h-3.5" />
-            Link Google Maps
-          </label>
-          <input
-            id="event-details-maps-url"
-            type="url"
-            value={googleMapsUrl}
-            onChange={(e) => setGoogleMapsUrl(e.target.value)}
-            disabled={isSaving}
-            placeholder="https://maps.app.goo.gl/..."
-            className={inputClass}
-          />
-          <p className="mt-1 text-xs text-gray-400">
-            Paste link lokasi dari Google Maps agar tamu dapat membuka rute langsung.
+            The exact time the countdown will tick down to. Timezone is locked to Asia/Makassar for this event.
           </p>
         </div>
       </div>
@@ -188,13 +218,13 @@ export function EventDetailsSectionEditor({
       <div className="mt-6 flex items-center gap-3 pt-4 border-t border-gray-100">
         <button
           type="submit"
-          disabled={isSaving}
+          disabled={isDisabled}
           className="flex-1 inline-flex items-center justify-center gap-2 rounded-xl bg-gray-900 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed"
         >
-          {isSaving ? (
+          {isDisabled ? (
             <>
               <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              Saving…
+              {isUploading ? 'Uploading…' : 'Saving…'}
             </>
           ) : (
             'Save'
@@ -203,7 +233,7 @@ export function EventDetailsSectionEditor({
         <button
           type="button"
           onClick={onCancel}
-          disabled={isSaving}
+          disabled={isDisabled}
           className="flex-1 inline-flex items-center justify-center rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           Cancel
