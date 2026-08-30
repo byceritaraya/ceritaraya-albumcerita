@@ -156,11 +156,14 @@ export async function toggleSectionVisibility(
       return { error: 'Invalid section ID.' };
     }
 
-    // 2. Resolve the invitation belonging to the event
+    // 2. Resolve public short-ID → internal UUID before querying wedding_invitations
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // 3. Resolve the invitation belonging to the event
     const { data: invitation, error: invError } = await supabase
       .from('wedding_invitations')
       .select('id')
-      .eq('event_id', eventId)
+      .eq('event_id', internalEventId)
       .single();
 
     if (invError || !invitation) {
@@ -170,7 +173,7 @@ export async function toggleSectionVisibility(
     // 3. Verify the section exists and belongs to this invitation before updating
     const { data: sectionCheck, error: checkError } = await supabase
       .from('wedding_invitation_sections')
-      .select('id')
+      .select('id, section_key')
       .eq('id', sectionId)
       .eq('invitation_id', invitation.id)
       .maybeSingle();
@@ -178,6 +181,11 @@ export async function toggleSectionVisibility(
     if (checkError) throw checkError;
     if (!sectionCheck) {
       return { error: 'Section not found or does not belong to this event.' };
+    }
+
+    // Protect Opening Gate from being hidden
+    if (sectionCheck.section_key === 'opening_gate' && !enabled) {
+      return { error: 'Opening Gate section cannot be hidden.' };
     }
 
     // 4. Perform the update
@@ -224,18 +232,37 @@ export async function reorderSections(
       return { error: 'Section IDs must not contain duplicates.' };
     }
 
-    // 2. Resolve the invitation belonging to the event
+    // 2. Resolve public short-ID → internal UUID before querying wedding_invitations
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // 3. Resolve the invitation belonging to the event
     const { data: invitation, error: invError } = await supabase
       .from('wedding_invitations')
       .select('id')
-      .eq('event_id', eventId)
+      .eq('event_id', internalEventId)
       .single();
 
     if (invError || !invitation) {
       return { error: 'Wedding invitation configuration not found for this event.' };
     }
 
-    // 3. Call the RPC to reorder atomically (RPC performs full-set + ownership validation)
+    // 4. Server-side check for opening_gate position
+    const { data: sections, error: sectionsError } = await supabase
+      .from('wedding_invitation_sections')
+      .select('id, section_key')
+      .in('id', orderedSectionIds);
+
+    if (sectionsError) throw sectionsError;
+
+    const openingGateSection = sections?.find(s => s.section_key === 'opening_gate');
+    if (openingGateSection) {
+      // If opening_gate exists, it MUST be the very first element in orderedSectionIds
+      if (orderedSectionIds[0] !== openingGateSection.id) {
+        return { error: 'Opening Gate section must always be the first section.' };
+      }
+    }
+
+    // 5. Call the RPC to reorder atomically (RPC performs full-set + ownership validation)
     const { error: rpcError } = await supabase.rpc('reorder_wedding_invitation_sections', {
       p_invitation_id: invitation.id,
       p_section_ids: orderedSectionIds,
@@ -318,6 +345,50 @@ function validateImageKey(
 }
 
 const sectionValidators: Record<string, ValidatorFn> = {
+  /**
+   * Opening Gate section validator.
+   */
+  opening_gate: (data, ctx) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['title', 'greeting', 'button_text', 'background_image_key'];
+
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for opening_gate section.` };
+      }
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
+    }
+
+    if (data.title !== undefined) {
+      if (typeof data.title !== 'string') return { isValid: false, error: 'title must be a string.' };
+      const t = data.title.trim();
+      if (t.length > 200) return { isValid: false, error: 'title must be 200 characters or fewer.' };
+      if (t) sanitized.title = t;
+    }
+    if (data.greeting !== undefined) {
+      if (typeof data.greeting !== 'string') return { isValid: false, error: 'greeting must be a string.' };
+      const t = data.greeting.trim();
+      if (t.length > 100) return { isValid: false, error: 'greeting must be 100 characters or fewer.' };
+      if (t) sanitized.greeting = t;
+    }
+    if (data.button_text !== undefined) {
+      if (typeof data.button_text !== 'string') return { isValid: false, error: 'button_text must be a string.' };
+      const t = data.button_text.trim();
+      if (t.length > 100) return { isValid: false, error: 'button_text must be 100 characters or fewer.' };
+      if (t) sanitized.button_text = t;
+    }
+    if (data.background_image_key !== undefined) {
+      const keyError = validateImageKey(data.background_image_key, 'background_image_key', ctx.internalEventId, 'opening_gate');
+      if (keyError !== null) return keyError;
+      const trimmed = (data.background_image_key as string).trim();
+      if (trimmed) sanitized.background_image_key = trimmed;
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
+
   /**
    * Cover section validator.
    * Allowed fields: title, subtitle, cover_image_key
@@ -529,6 +600,7 @@ const sectionValidators: Record<string, ValidatorFn> = {
     return { isValid: true, sanitizedData: {} };
   },
 
+
   location: (data) => {
     const sanitized: Record<string, unknown> = {};
     const allowedFields = ['venue', 'address', 'google_maps_url'];
@@ -573,6 +645,86 @@ const sectionValidators: Record<string, ValidatorFn> = {
         }
         sanitized.google_maps_url = t;
       }
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
+
+  /**
+   * Wishes section validator.
+   * Allowed fields: heading, subtitle
+   * Both are optional display-configuration strings stored in the section JSONB.
+   * Guest wish data (wedding_wishes table) is NOT validated here.
+   */
+  wishes: (data) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['heading', 'subtitle'];
+
+    // Whitelist enforcement — reject unexpected fields
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for wishes section.` };
+      }
+      // Reject nested objects and arrays
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
+    }
+
+    if (data.heading !== undefined) {
+      if (typeof data.heading !== 'string') return { isValid: false, error: 'heading must be a string.' };
+      const t = data.heading.trim();
+      if (t.length > 200) return { isValid: false, error: 'heading must be 200 characters or fewer.' };
+      if (t) sanitized.heading = t;
+    }
+
+    if (data.subtitle !== undefined) {
+      if (typeof data.subtitle !== 'string') return { isValid: false, error: 'subtitle must be a string.' };
+      const t = data.subtitle.trim();
+      if (t.length > 300) return { isValid: false, error: 'subtitle must be 300 characters or fewer.' };
+      if (t) sanitized.subtitle = t;
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
+
+  /**
+   * Closing section validator.
+   * Allowed fields: title, message, background_image_key
+   * Image key is validated against the caller's internalEventId.
+   */
+  closing: (data, ctx) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['title', 'message', 'background_image_key'];
+
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for closing section.` };
+      }
+      if (typeof data[key] === 'object' && data[key] !== null) {
+        return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
+      }
+    }
+
+    if (data.title !== undefined) {
+      if (typeof data.title !== 'string') return { isValid: false, error: 'title must be a string.' };
+      const t = data.title.trim();
+      if (t.length > 200) return { isValid: false, error: 'title must be 200 characters or fewer.' };
+      if (t) sanitized.title = t;
+    }
+
+    if (data.message !== undefined) {
+      if (typeof data.message !== 'string') return { isValid: false, error: 'message must be a string.' };
+      const t = data.message.trim();
+      if (t.length > 1000) return { isValid: false, error: 'message must be 1000 characters or fewer.' };
+      if (t) sanitized.message = t;
+    }
+
+    if (data.background_image_key !== undefined) {
+      const keyError = validateImageKey(data.background_image_key, 'background_image_key', ctx.internalEventId, 'closing');
+      if (keyError !== null) return keyError;
+      const trimmed = (data.background_image_key as string).trim();
+      if (trimmed) sanitized.background_image_key = trimmed;
     }
 
     return { isValid: true, sanitizedData: sanitized };
@@ -732,3 +884,79 @@ export async function deleteSectionMedia(
     return { error: 'Failed to delete media.' };
   }
 }
+
+/**
+ * Submits a guest wish for a specific wedding invitation.
+ * 
+ * @param invitationId - Bound server-side to prevent client tampering.
+ * @param payload - Client-submitted data including honeypot.
+ */
+export async function submitGuestWish(
+  invitationId: string,
+  payload: { guestName: string; message: string; website?: string }
+): Promise<{ success: boolean; error?: string; wish?: { id: string; guest_name: string; message: string; created_at: string } }> {
+  try {
+    // 1. Minimal Honeypot protection
+    if (payload.website && payload.website.trim() !== '') {
+      // Silently ignore bots filling the honeypot
+      return { success: false, error: 'Ucapan belum dapat dikirim saat ini.' };
+    }
+
+    // 2. Strict Input Validation
+    if (typeof payload.guestName !== 'string' || typeof payload.message !== 'string') {
+      return { success: false, error: 'Input tidak valid.' };
+    }
+
+    const guestName = payload.guestName.trim();
+    const message = payload.message.trim();
+
+    if (guestName.length < 1 || guestName.length > 100) {
+      return { success: false, error: 'Nama harus diisi dan maksimal 100 karakter.' };
+    }
+
+    if (message.length < 1 || message.length > 2000) {
+      return { success: false, error: 'Ucapan harus diisi dan maksimal 2000 karakter.' };
+    }
+
+    const supabase = createServiceClient();
+
+    // 3. Verify Invitation Status
+    // Only allow submission if the invitation exists and is actually published.
+    const { data: invitation, error: invError } = await supabase
+      .from('wedding_invitations')
+      .select('status')
+      .eq('id', invitationId)
+      .single();
+
+    if (invError || !invitation) {
+      return { success: false, error: 'Ucapan belum dapat dikirim saat ini.' };
+    }
+
+    if (invitation.status !== 'published') {
+      return { success: false, error: 'Ucapan belum dapat dikirim saat ini.' };
+    }
+
+    // 4. Database Insert
+    // is_visible defaults to true in the database schema.
+    const { data: newWish, error: insertError } = await supabase
+      .from('wedding_wishes')
+      .insert({
+        invitation_id: invitationId,
+        guest_name: guestName,
+        message: message,
+      })
+      .select('id, guest_name, message, created_at')
+      .single();
+
+    if (insertError) {
+      console.error('[submitGuestWish] insert error:', insertError);
+      return { success: false, error: 'Ucapan belum dapat dikirim. Silakan coba lagi.' };
+    }
+
+    return { success: true, wish: newWish };
+  } catch (error: unknown) {
+    console.error('[submitGuestWish] unexpected error:', error);
+    return { success: false, error: 'Ucapan belum dapat dikirim. Silakan coba lagi.' };
+  }
+}
+

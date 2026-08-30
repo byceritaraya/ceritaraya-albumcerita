@@ -4,10 +4,18 @@ import { getWeddingInvitationTemplate } from '@/features/wedding-invitation/temp
 
 interface PageProps {
   params: Promise<{ slug: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-export default async function PublicWeddingInvitationPage({ params }: PageProps) {
+export default async function PublicWeddingInvitationPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
+  const resolvedSearchParams = await searchParams;
+  
+  const toParam = resolvedSearchParams.to;
+  const recipientName = typeof toParam === 'string' && toParam.trim() !== '' 
+    ? toParam.trim() 
+    : 'Tamu Undangan';
+
   const supabase = createServiceClient();
 
   // 1. Fetch event
@@ -29,7 +37,6 @@ export default async function PublicWeddingInvitationPage({ params }: PageProps)
     .maybeSingle();
 
   if (invError || !invitation || invitation.status !== 'published') {
-    // Return a safe "Not Ready" state
     return (
       <div className="min-h-screen bg-stone-50 flex flex-col items-center justify-center p-6 text-center">
         <h1 className="text-2xl font-serif text-stone-800 mb-2">Pernikahan {event.name}</h1>
@@ -75,7 +82,9 @@ export default async function PublicWeddingInvitationPage({ params }: PageProps)
     <Renderer 
       invitation={invitation as { id: string; event_id: string; status: string; }} 
       sections={sections} 
-      preview={false} 
+      preview={false}
+      eventName={event.name}
+      recipientName={recipientName}
     />
   );
 }

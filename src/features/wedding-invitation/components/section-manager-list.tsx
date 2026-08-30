@@ -18,7 +18,7 @@ import {
   useSortable
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Eye, EyeOff, Loader2, Pencil } from 'lucide-react';
+import { GripVertical, Eye, EyeOff, Loader2, Pencil, Lock } from 'lucide-react';
 import { toggleSectionVisibility, reorderSections, updateSectionData } from '../actions';
 import { SectionEditorSheet } from '../section-editors/section-editor-sheet';
 import type { SectionEditorSaveResult } from '../section-editors/types';
@@ -55,6 +55,10 @@ function SortableItem({
   onToggle: (id: string, enabled: boolean) => void;
   onEdit: (section: SectionRecord) => void;
 }) {
+  const isOpeningGate = section.section_key === 'opening_gate';
+  // Disable drag and drop functionality if it's the opening gate
+  const effectiveDisabled = disabled || isOpeningGate;
+
   const {
     attributes,
     listeners,
@@ -62,12 +66,12 @@ function SortableItem({
     transform,
     transition,
     isDragging
-  } = useSortable({ id: section.id, disabled });
+  } = useSortable({ id: section.id, disabled: effectiveDisabled });
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
-    zIndex: isDragging ? 10 : 1,
+    zIndex: isDragging ? 10 : isOpeningGate ? 5 : 1,
   };
 
   return (
@@ -86,16 +90,20 @@ function SortableItem({
       <div className="flex items-center gap-3 min-w-0">
         <button 
           type="button"
-          className={`p-1 text-gray-400 transition-colors flex-shrink-0 ${disabled ? 'cursor-not-allowed' : 'hover:text-gray-600 cursor-grab active:cursor-grabbing'}`}
+          className={`p-1 text-gray-400 transition-colors flex-shrink-0 ${
+            isOpeningGate ? 'cursor-default text-gray-300' : 
+            disabled ? 'cursor-not-allowed' : 'hover:text-gray-600 cursor-grab active:cursor-grabbing'
+          }`}
           {...attributes} 
           {...listeners}
-          aria-label="Drag handle"
-          disabled={disabled}
+          aria-label={isOpeningGate ? "Locked section" : "Drag handle"}
+          disabled={effectiveDisabled}
         >
-          <GripVertical className="w-5 h-5" />
+          {isOpeningGate ? <Lock className="w-4 h-4 ml-0.5" /> : <GripVertical className="w-5 h-5" />}
         </button>
-        <span className="font-semibold text-gray-900 capitalize truncate">
+        <span className="font-semibold text-gray-900 capitalize truncate flex items-center gap-2">
           {section.section_key.replace(/_/g, ' ')}
+          {isOpeningGate && <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">Locked First</span>}
         </span>
       </div>
       
@@ -117,14 +125,17 @@ function SortableItem({
         <button
           type="button"
           onClick={() => onToggle(section.id, !section.enabled)}
-          disabled={disabled}
+          disabled={disabled || isOpeningGate}
           className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-medium transition-colors disabled:cursor-not-allowed ${
-            section.enabled 
-              ? 'bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 disabled:opacity-60' 
-              : 'bg-gray-100 text-gray-500 hover:bg-gray-200 border border-gray-200 disabled:opacity-60'
+            isOpeningGate
+              ? 'bg-gray-50 text-gray-400 border border-gray-100'
+              : section.enabled 
+                ? 'bg-green-50 text-green-700 hover:bg-green-100 border border-green-200 disabled:opacity-60' 
+                : 'bg-gray-100 text-gray-500 hover:bg-gray-200 border border-gray-200 disabled:opacity-60'
           }`}
+          title={isOpeningGate ? "Opening Gate must always be visible" : undefined}
         >
-          {section.enabled ? (
+          {section.enabled || isOpeningGate ? (
             <>
               <Eye className="w-4 h-4" /> Visible
             </>
@@ -182,6 +193,10 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
   const handleToggle = useCallback(async (sectionId: string, newEnabled: boolean) => {
     if (isMutating) return;
 
+    // Client-side guard
+    const targetSection = sections.find(s => s.id === sectionId);
+    if (targetSection?.section_key === 'opening_gate') return;
+
     setIsMutating(true);
 
     // Snapshot current committed state for safe rollback
@@ -206,7 +221,7 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
     }
 
     setIsMutating(false);
-  }, [eventId, isMutating]);
+  }, [eventId, isMutating, sections]);
 
   /**
    * Handles drag-and-drop reordering.
@@ -223,6 +238,14 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
 
     if (!over || active.id === over.id) return;
     if (isMutating) return;
+
+    const activeSection = sections.find(s => s.id === active.id);
+    const overSection = sections.find(s => s.id === over.id);
+
+    // Client-side guard to prevent dragging Opening Gate or dropping something else before it
+    if (activeSection?.section_key === 'opening_gate' || overSection?.section_key === 'opening_gate') {
+      return;
+    }
 
     const oldIndex = sections.findIndex((s) => s.id === active.id);
     const newIndex = sections.findIndex((s) => s.id === over.id);
@@ -321,6 +344,7 @@ export function SectionManagerList({ eventId, initialSections }: SectionManagerL
         </div>
       )}
       <DndContext 
+        id="section-manager-dnd"
         sensors={sensors}
         collisionDetection={closestCenter}
         onDragEnd={handleDragEnd}

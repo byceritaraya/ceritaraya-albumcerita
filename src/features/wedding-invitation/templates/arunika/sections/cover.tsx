@@ -15,7 +15,7 @@ export function ArunikaCoverSection({ data }: Props) {
   const resolvedImageUrl = resolveMediaUrl(imageToResolve);
 
   return (
-    <div className="flex flex-col items-center justify-center w-full h-full text-center px-6">
+    <div className="relative overflow-hidden flex flex-col items-center justify-center w-full h-full text-center px-6">
       {resolvedImageUrl ? (
         <div 
           className="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat opacity-40"

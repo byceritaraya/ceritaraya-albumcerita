@@ -4,6 +4,9 @@ import { CoupleSectionEditor } from './couple-editor';
 import { EventDetailsSectionEditor } from './event-details-editor';
 import { GallerySectionEditor } from './gallery-editor';
 import { LocationSectionEditor } from './location-editor';
+import { WishesSectionEditor } from './wishes-editor';
+import { ClosingSectionEditor } from './closing-editor';
+import { OpeningGateEditor } from './opening-gate-editor';
 
 /**
  * Registry mapping section_key → editor component.
@@ -18,13 +21,14 @@ import { LocationSectionEditor } from './location-editor';
  * 3. Add one line: your_key: YourKeyEditor
  */
 const sectionEditorRegistry: Record<string, SectionEditorComponent> = {
+  opening_gate: OpeningGateEditor,
   cover: CoverSectionEditor,
   couple: CoupleSectionEditor,
   event_details: EventDetailsSectionEditor,
   gallery: GallerySectionEditor,
   location: LocationSectionEditor,
-  // Future editors added here, one at a time:
-  // closing: ClosingSectionEditor,
+  wishes: WishesSectionEditor,
+  closing: ClosingSectionEditor,
 };
 
 /**

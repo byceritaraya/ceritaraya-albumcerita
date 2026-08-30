@@ -271,7 +271,6 @@ export default async function EventServiceConfigurationPage({ params, searchPara
         .order('sort_order', { ascending: true });
 
       if (sections) {
-        // We know sections shape from select
         sectionRecords = sections as unknown as {
           id: string;
           section_key: string;
@@ -279,6 +278,40 @@ export default async function EventServiceConfigurationPage({ params, searchPara
           sort_order: number;
           data: Record<string, unknown>;
         }[];
+
+        // ── Backward-compatibility injection for opening_gate ──────────────
+        // Existing invitations created before Phase 2J.4I don't have an
+        // opening_gate row. Inject it now so it appears in the Section Manager.
+        // This mirrors the same "insert missing defaults" logic in
+        // assignWeddingInvitationTemplate, but runs lazily on page load.
+        const hasOpeningGate = sectionRecords.some(s => s.section_key === 'opening_gate');
+        if (!hasOpeningGate) {
+          // Place before all existing sections: use (minSortOrder - 1)
+          const minSortOrder = sectionRecords.length > 0
+            ? Math.min(...sectionRecords.map(s => s.sort_order))
+            : 0;
+          const openingGateSortOrder = minSortOrder - 1;
+
+          const { data: newSection } = await supabase
+            .from('wedding_invitation_sections')
+            .insert({
+              invitation_id: wiConfig.id,
+              section_key: 'opening_gate',
+              enabled: true,
+              sort_order: openingGateSortOrder,
+              data: {},
+            })
+            .select('id, section_key, enabled, sort_order, data')
+            .single();
+
+          if (newSection) {
+            // Prepend to the list (it has lower sort_order)
+            sectionRecords = [
+              newSection as unknown as { id: string; section_key: string; enabled: boolean; sort_order: number; data: Record<string, unknown> },
+              ...sectionRecords,
+            ];
+          }
+        }
       }
     }
 

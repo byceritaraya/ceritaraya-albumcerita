@@ -1,6 +1,7 @@
 import type * as React from 'react';
 
 export type SectionKey =
+  | 'opening_gate'
   | 'cover'
   | 'opening'
   | 'couple'
@@ -33,6 +34,8 @@ export interface WeddingInvitationRendererProps {
   };
   sections: WeddingInvitationSectionRecord[];
   preview?: boolean;
+  eventName?: string;
+  recipientName?: string;
 }
 
 export interface WeddingInvitationTemplate {
@@ -47,6 +50,13 @@ export interface WeddingInvitationTemplate {
 }
 
 // ── Canonical Section Data Contracts ──────────────────────────────────────────
+
+export interface OpeningGateSectionData {
+  title?: string;
+  greeting?: string;
+  button_text?: string;
+  background_image_key?: string;
+}
 
 export interface CoverSectionData {
   title?: string;
@@ -89,16 +99,30 @@ export interface LocationSectionData {
   google_maps_url?: string;
 }
 
-// Empty for now, pulls from wedding_wishes table
-export type WishesSectionData = Record<string, never>;
+/**
+ * Wishes section display configuration (stored in section JSONB).
+ * Guest wishes (ucapan tamu) are NOT stored here — they live in the
+ * wedding_wishes table. This contract only covers what the couple/admin
+ * can configure about how the section is displayed.
+ */
+export interface WishesSectionData {
+  /** Section heading shown to guests. Defaults to "Ucapan & Doa" if absent. */
+  heading?: string;
+  /** Optional tagline displayed below the heading. */
+  subtitle?: string;
+}
 
 export interface ClosingSectionData {
   title?: string;
   message?: string;
+  /** Canonical background image key */
+  background_image_key?: string;
+  /** Legacy image URL for backward compatibility */
   image_url?: string;
 }
 
 export type SectionDataMap = {
+  opening_gate: OpeningGateSectionData;
   cover: CoverSectionData;
   couple: CoupleSectionData;
   event_details: EventDetailsSectionData;

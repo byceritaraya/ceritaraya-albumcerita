@@ -5,10 +5,18 @@ import { getWeddingInvitationTemplate } from '@/features/wedding-invitation/temp
 
 interface PageProps {
   params: Promise<{ eventId: string }>;
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
 
-export default async function AdminWeddingInvitationPreviewPage({ params }: PageProps) {
+export default async function AdminWeddingInvitationPreviewPage({ params, searchParams }: PageProps) {
   const { eventId } = await params;
+  const resolvedSearchParams = await searchParams;
+
+  const toParam = resolvedSearchParams.to;
+  const recipientName = typeof toParam === 'string' && toParam.trim() !== ''
+    ? toParam.trim()
+    : 'Tamu Undangan';
+
   const supabase = createServiceClient();
 
   // 1. Fetch event
@@ -87,7 +95,9 @@ export default async function AdminWeddingInvitationPreviewPage({ params }: Page
       <Renderer 
         invitation={invitation as { id: string; event_id: string; status: string; }} 
         sections={sections} 
-        preview={true} // True to show admin indicators
+        preview={true}
+        eventName={event.name}
+        recipientName={recipientName}
       />
     </>
   );

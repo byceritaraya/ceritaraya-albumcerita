@@ -8,6 +8,7 @@ export const arunikaTemplate: WeddingInvitationTemplate = {
   description: 'A classic and elegant wedding invitation template with modern typography and smooth animations.',
   componentKey: 'wedding-template-arunika',
   supportedSections: [
+    'opening_gate',
     'cover',
     'couple',
     'event_details',
@@ -17,6 +18,7 @@ export const arunikaTemplate: WeddingInvitationTemplate = {
     'closing',
   ],
   defaultSections: [
+    'opening_gate',
     'cover',
     'couple',
     'event_details',
