@@ -6,10 +6,11 @@ type Wish = {
   id: string;
   guest_name: string;
   message: string;
+  attendance?: string;
   created_at: string;
 };
 
-type SubmitWishAction = (payload: { guestName: string; message: string; website?: string }) => Promise<{ success: boolean; error?: string; wish?: Wish }>;
+type SubmitWishAction = (payload: { guestName: string; message: string; attendance: string; website?: string }) => Promise<{ success: boolean; error?: string; wish?: Wish }>;
 
 interface Props {
   initialWishes: Wish[];
@@ -20,6 +21,7 @@ export function ArunikaWishesClient({ initialWishes, submitWish }: Props) {
   const [wishes, setWishes] = useState<Wish[]>(initialWishes);
   const [guestName, setGuestName] = useState('');
   const [message, setMessage] = useState('');
+  const [attendance, setAttendance] = useState('attending');
   const [website, setWebsite] = useState(''); // Honeypot
   
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -46,6 +48,7 @@ export function ArunikaWishesClient({ initialWishes, submitWish }: Props) {
     const result = await submitWish({
       guestName: trimmedName,
       message: trimmedMessage,
+      attendance: attendance,
       website: website, // Honeypot field
     });
 
@@ -116,6 +119,36 @@ export function ArunikaWishesClient({ initialWishes, submitWish }: Props) {
         </div>
 
         <div className="flex flex-col gap-1.5">
+          <label className="text-sm font-medium text-stone-700">
+            Kehadiran
+          </label>
+          <div className="flex items-center gap-4 mt-1">
+            <label className="flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+              <input 
+                type="radio" 
+                name="attendance" 
+                value="attending" 
+                checked={attendance === 'attending'} 
+                onChange={(e) => setAttendance(e.target.value)}
+                className="w-4 h-4 text-stone-800 border-stone-300 focus:ring-stone-800 focus:ring-offset-0 transition-colors" 
+              />
+              Hadir
+            </label>
+            <label className="flex items-center gap-2 text-sm text-stone-700 cursor-pointer">
+              <input 
+                type="radio" 
+                name="attendance" 
+                value="not_attending" 
+                checked={attendance === 'not_attending'} 
+                onChange={(e) => setAttendance(e.target.value)}
+                className="w-4 h-4 text-stone-800 border-stone-300 focus:ring-stone-800 focus:ring-offset-0 transition-colors" 
+              />
+              Tidak Hadir
+            </label>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5 mt-2">
           <label htmlFor="guest-message" className="text-sm font-medium text-stone-700">
             Ucapan & Doa
           </label>
@@ -149,9 +182,20 @@ export function ArunikaWishesClient({ initialWishes, submitWish }: Props) {
               key={wish.id} 
               className="flex flex-col items-start text-left bg-white p-6 rounded-2xl border border-stone-100 shadow-sm"
             >
-              <h3 className="text-sm font-semibold text-stone-800 mb-2">
-                {wish.guest_name}
-              </h3>
+              <div className="flex items-center justify-between w-full mb-2">
+                <h3 className="text-sm font-semibold text-stone-800">
+                  {wish.guest_name}
+                </h3>
+                {wish.attendance && (
+                  <span className={`text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-md ${
+                    wish.attendance === 'attending' 
+                      ? 'bg-stone-100 text-stone-600' 
+                      : 'bg-rose-50 text-rose-600'
+                  }`}>
+                    {wish.attendance === 'attending' ? 'Hadir' : 'Tidak Hadir'}
+                  </span>
+                )}
+              </div>
               <p className="text-sm text-stone-600 leading-relaxed italic whitespace-pre-wrap">
                 {wish.message}
               </p>

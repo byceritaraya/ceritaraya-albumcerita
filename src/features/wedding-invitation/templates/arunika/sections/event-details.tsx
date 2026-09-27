@@ -9,38 +9,25 @@ interface Props {
 }
 
 /**
- * Formats a YYYY-MM-DD date string into Indonesian long-form:
- * e.g. "2026-09-27" → "Sabtu, 27 September 2026"
- * Falls back to the raw string if parsing fails.
+ * Save the Date / Countdown section.
+ *
+ * Phase 2J.6 changes:
+ * - Section heading is FIXED to "SAVE THE DATE" — not user-editable.
+ * - Admin can set an optional `caption` field below the heading.
+ * - Legacy `title` field is still read for backward compat but ignored as heading.
  */
-function formatEventDate(dateStr: string): string {
-  try {
-    // Parse in local time by appending T00:00:00 (avoids UTC-day-shift)
-    const d = new Date(`${dateStr}T00:00:00`);
-    if (isNaN(d.getTime())) return dateStr;
-
-    const days = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
-    const months = [
-      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
-    ];
-
-    return `${days[d.getDay()]}, ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
-  } catch {
-    return dateStr;
-  }
-}
-
 export function ArunikaEventDetailsSection({ data, locationData }: Props) {
   const eventData = data as unknown as EventDetailsSectionData;
   const locData = (locationData || {}) as unknown as LocationSectionData;
 
   const bgUrl = resolveMediaUrl(eventData.background_image_key);
 
+  // Optional custom caption below the fixed heading
+  const caption = eventData.caption;
+
   // ── Countdown target epoch ─────────────────────────────────────────────────
   let targetEpochMs: number | null = null;
   if (eventData.date && eventData.time) {
-    // Construct an ISO-8601 string anchored to Asia/Makassar (UTC+8)
     const dateStr = `${eventData.date}T${eventData.time}:00+08:00`;
     const time = new Date(dateStr).getTime();
     if (!isNaN(time)) {
@@ -64,10 +51,18 @@ export function ArunikaEventDetailsSection({ data, locationData }: Props) {
 
     const dates = `${formatGoogleDate(startUtc)}/${formatGoogleDate(endUtc)}`;
 
-    // Venue + address: canonical location section takes priority, then legacy event_details fields
+    // Build location string from the new multi-event location section or legacy fields
     const legacyEventData = eventData as unknown as Record<string, string | undefined>;
-    const resolvedVenue = locData.venue || legacyEventData['venue'] || '';
-    const resolvedAddress = locData.address || legacyEventData['address'] || '';
+    // For single venue: use first event from location section, fall back to flat fields
+    const firstEvent = (locData as LocationSectionData).events?.[0];
+    const resolvedVenue =
+      firstEvent?.venue_name ||
+      (locData as LocationSectionData).venue ||
+      legacyEventData['venue'] || '';
+    const resolvedAddress =
+      firstEvent?.address ||
+      (locData as LocationSectionData).address ||
+      legacyEventData['address'] || '';
     let locationString = resolvedVenue;
     if (resolvedAddress) {
       locationString += locationString ? `, ${resolvedAddress}` : resolvedAddress;
@@ -75,17 +70,13 @@ export function ArunikaEventDetailsSection({ data, locationData }: Props) {
 
     const params = new URLSearchParams();
     params.append('action', 'TEMPLATE');
-    params.append('text', eventData.title || 'Wedding Event');
+    params.append('text', 'Wedding Event');
     params.append('dates', dates);
     if (locationString) params.append('location', locationString);
-    // ctz sets the Google Calendar UI timezone correctly even though UTC times are provided
     params.append('ctz', 'Asia/Makassar');
 
     calendarUrl = `https://calendar.google.com/calendar/render?${params.toString()}`;
   }
-
-  // ── Formatted display date ─────────────────────────────────────────────────
-  const displayDate = eventData.date ? formatEventDate(eventData.date) : null;
 
   return (
     <div className="relative flex flex-col items-center justify-center w-full h-[100svh] overflow-hidden bg-stone-900">
@@ -102,24 +93,24 @@ export function ArunikaEventDetailsSection({ data, locationData }: Props) {
         <div className="absolute inset-0 w-full h-full bg-stone-800" />
       )}
 
-      {/* ── Cinematic overlay — same gradient language as the Couple scenes ── */}
+      {/* ── Cinematic overlay ── */}
       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/30 to-black/10 pointer-events-none" />
 
       {/* ── Content ── */}
       <div className="relative z-10 flex flex-col items-center justify-center w-full px-6 text-center text-white">
 
-        {/* Title — mirrors the Couple section label hierarchy: serif, generous tracking */}
-        <h2 className="font-serif text-3xl md:text-4xl text-white mb-4 tracking-wide">
-          {eventData.title || 'Save The Date'}
+        {/* Fixed heading — not editable */}
+        <h2 className="font-serif text-3xl md:text-4xl text-white mb-3 tracking-wide">
+          Save The Date
         </h2>
 
-        {/* Thin decorative rule — understated Arunika separator language */}
-        <div className="w-12 h-px bg-white/40 mb-5" />
+        {/* Thin decorative rule */}
+        <div className="w-12 h-px bg-white/40 mb-4" />
 
-        {/* Date — secondary; uses the same sans + tracking-[0.2em] uppercase voice as labels */}
-        {displayDate && (
-          <p className="text-xs md:text-sm font-sans tracking-[0.2em] text-white/70 uppercase mb-10 md:mb-12">
-            {displayDate}
+        {/* Optional admin caption */}
+        {caption && (
+          <p className="text-sm md:text-base text-white/80 font-sans mb-6 max-w-sm leading-relaxed">
+            {caption}
           </p>
         )}
 
@@ -130,8 +121,7 @@ export function ArunikaEventDetailsSection({ data, locationData }: Props) {
           </div>
         )}
 
-        {/* Add to Calendar CTA — matches the Location section's dark pill style,
-            translated to white-on-dark for the overlay context */}
+        {/* Add to Calendar CTA */}
         {calendarUrl && (
           <a
             href={calendarUrl}

@@ -12,6 +12,8 @@ import { ArunikaGallerySection } from './sections/gallery';
 import { ArunikaLocationSection } from './sections/location';
 import { ArunikaWishesSection } from './sections/wishes';
 import { ArunikaClosingSection } from './sections/closing';
+import { ArunikaLoveStorySection } from './sections/love-story';
+import { ArunikaGiftSection } from './sections/gift';
 
 // Generic section component type (only data prop) for the registry
 type GenericSectionComponent = React.ComponentType<{ data: Record<string, unknown> }>;
@@ -20,6 +22,8 @@ const SECTION_COMPONENTS: Record<string, GenericSectionComponent> = {
   cover: ArunikaCoverSection,
   gallery: ArunikaGallerySection,
   closing: ArunikaClosingSection,
+  love_story: ArunikaLoveStorySection,
+  gift: ArunikaGiftSection,
 };
 
 export function ArunikaRenderer({ sections, preview = false, invitation, eventName, recipientName }: WeddingInvitationRendererProps) {

@@ -102,7 +102,11 @@ function SortableItem({
           {isOpeningGate ? <Lock className="w-4 h-4 ml-0.5" /> : <GripVertical className="w-5 h-5" />}
         </button>
         <span className="font-semibold text-gray-900 capitalize truncate flex items-center gap-2">
-          {section.section_key.replace(/_/g, ' ')}
+          {section.section_key === 'love_story' ? 'Our Story' 
+            : section.section_key === 'gift' ? 'Wedding Gift'
+            : section.section_key === 'event_details' ? 'Save the Date'
+            : section.section_key === 'location' ? 'Event Details'
+            : section.section_key.replace(/_/g, ' ')}
           {isOpeningGate && <span className="text-[10px] uppercase tracking-wider font-bold px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full">Locked First</span>}
         </span>
       </div>

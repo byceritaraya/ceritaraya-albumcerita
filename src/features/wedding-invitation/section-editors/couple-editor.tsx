@@ -49,6 +49,9 @@ export function CoupleSectionEditor({
 
   // ── Bride state ────────────────────────────────────────────────────────────
   const [brideName, setBrideName] = useState(initial.bride_name ?? '');
+  const [brideCaption, setBrideCaption] = useState(initial.bride_caption ?? '');
+  const [brideFatherName, setBrideFatherName] = useState(initial.bride_father_name ?? '');
+  const [brideMotherName, setBrideMotherName] = useState(initial.bride_mother_name ?? '');
   // brideImageKey: null = no image, blob: URL = local preview, string = persisted key
   const [brideImageKey, setBrideImageKey] = useState<string | null>(
     initial.bride_image_key ?? null
@@ -57,6 +60,9 @@ export function CoupleSectionEditor({
 
   // ── Groom state ────────────────────────────────────────────────────────────
   const [groomName, setGroomName] = useState(initial.groom_name ?? '');
+  const [groomCaption, setGroomCaption] = useState(initial.groom_caption ?? '');
+  const [groomFatherName, setGroomFatherName] = useState(initial.groom_father_name ?? '');
+  const [groomMotherName, setGroomMotherName] = useState(initial.groom_mother_name ?? '');
   const [groomImageKey, setGroomImageKey] = useState<string | null>(
     initial.groom_image_key ?? null
   );
@@ -146,10 +152,17 @@ export function CoupleSectionEditor({
     const trimmedGroomName = groomName.trim();
 
     if (trimmedBrideName) payload.bride_name = trimmedBrideName;
+    if (brideCaption.trim()) payload.bride_caption = brideCaption.trim();
+    if (brideFatherName.trim()) payload.bride_father_name = brideFatherName.trim();
+    if (brideMotherName.trim()) payload.bride_mother_name = brideMotherName.trim();
     if (finalBrideKey && !finalBrideKey.startsWith('blob:')) {
       payload.bride_image_key = finalBrideKey;
     }
+    
     if (trimmedGroomName) payload.groom_name = trimmedGroomName;
+    if (groomCaption.trim()) payload.groom_caption = groomCaption.trim();
+    if (groomFatherName.trim()) payload.groom_father_name = groomFatherName.trim();
+    if (groomMotherName.trim()) payload.groom_mother_name = groomMotherName.trim();
     if (finalGroomKey && !finalGroomKey.startsWith('blob:')) {
       payload.groom_image_key = finalGroomKey;
     }
@@ -246,6 +259,68 @@ export function CoupleSectionEditor({
               />
             </div>
 
+            {/* Bride Caption */}
+            <div>
+              <label
+                htmlFor="couple-bride-caption"
+                className="block text-xs font-medium text-gray-600 mb-1.5"
+              >
+                Caption (Opsional)
+              </label>
+              <input
+                id="couple-bride-caption"
+                type="text"
+                value={brideCaption}
+                onChange={e => setBrideCaption(e.target.value)}
+                disabled={isDisabled}
+                placeholder="Anak pertama dari..."
+                maxLength={200}
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              {/* Bride Father */}
+              <div>
+                <label
+                  htmlFor="couple-bride-father"
+                  className="block text-xs font-medium text-gray-600 mb-1.5"
+                >
+                  Nama Ayah (Opsional)
+                </label>
+                <input
+                  id="couple-bride-father"
+                  type="text"
+                  value={brideFatherName}
+                  onChange={e => setBrideFatherName(e.target.value)}
+                  disabled={isDisabled}
+                  placeholder="e.g. Budi"
+                  maxLength={100}
+                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+                />
+              </div>
+
+              {/* Bride Mother */}
+              <div>
+                <label
+                  htmlFor="couple-bride-mother"
+                  className="block text-xs font-medium text-gray-600 mb-1.5"
+                >
+                  Nama Ibu (Opsional)
+                </label>
+                <input
+                  id="couple-bride-mother"
+                  type="text"
+                  value={brideMotherName}
+                  onChange={e => setBrideMotherName(e.target.value)}
+                  disabled={isDisabled}
+                  placeholder="e.g. Siti"
+                  maxLength={100}
+                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+                />
+              </div>
+            </div>
+
             {/* Bride image */}
             <div>
               <label className="block text-xs font-medium text-gray-600 mb-1.5">
@@ -294,6 +369,68 @@ export function CoupleSectionEditor({
                 maxLength={200}
                 className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
               />
+            </div>
+
+            {/* Groom Caption */}
+            <div>
+              <label
+                htmlFor="couple-groom-caption"
+                className="block text-xs font-medium text-gray-600 mb-1.5"
+              >
+                Caption (Opsional)
+              </label>
+              <input
+                id="couple-groom-caption"
+                type="text"
+                value={groomCaption}
+                onChange={e => setGroomCaption(e.target.value)}
+                disabled={isDisabled}
+                placeholder="Anak pertama dari..."
+                maxLength={200}
+                className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              {/* Groom Father */}
+              <div>
+                <label
+                  htmlFor="couple-groom-father"
+                  className="block text-xs font-medium text-gray-600 mb-1.5"
+                >
+                  Nama Ayah (Opsional)
+                </label>
+                <input
+                  id="couple-groom-father"
+                  type="text"
+                  value={groomFatherName}
+                  onChange={e => setGroomFatherName(e.target.value)}
+                  disabled={isDisabled}
+                  placeholder="e.g. Budi"
+                  maxLength={100}
+                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+                />
+              </div>
+
+              {/* Groom Mother */}
+              <div>
+                <label
+                  htmlFor="couple-groom-mother"
+                  className="block text-xs font-medium text-gray-600 mb-1.5"
+                >
+                  Nama Ibu (Opsional)
+                </label>
+                <input
+                  id="couple-groom-mother"
+                  type="text"
+                  value={groomMotherName}
+                  onChange={e => setGroomMotherName(e.target.value)}
+                  disabled={isDisabled}
+                  placeholder="e.g. Siti"
+                  maxLength={100}
+                  className="w-full rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-900 placeholder-gray-400 focus:border-gray-900 focus:outline-none focus:ring-1 focus:ring-gray-900 disabled:opacity-50 transition-colors"
+                />
+              </div>
             </div>
 
             {/* Groom image */}

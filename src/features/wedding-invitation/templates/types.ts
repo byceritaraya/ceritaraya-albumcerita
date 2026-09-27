@@ -65,14 +65,35 @@ export interface CoverSectionData {
 }
 
 export interface CoupleSectionData {
+  // Names
   bride_name?: string;
-  bride_image_key?: string;
   groom_name?: string;
+  // Photos (S3 object keys)
+  bride_image_key?: string;
   groom_image_key?: string;
+  // Phase 2J.6: optional family information
+  bride_caption?: string;
+  bride_father_name?: string;
+  bride_mother_name?: string;
+  groom_caption?: string;
+  groom_father_name?: string;
+  groom_mother_name?: string;
 }
 
+/**
+ * Save the Date / Countdown section.
+ * The "SAVE THE DATE" heading is fixed in the renderer — not editable.
+ * Admin can only set an optional caption + the date/time for the countdown.
+ */
 export interface EventDetailsSectionData {
+  /**
+   * Optional caption shown below the fixed "SAVE THE DATE" heading.
+   * The heading itself is NOT editable by the admin.
+   * @deprecated title field still read for backward compatibility but no longer set by editor.
+   */
   title?: string;
+  /** Optional custom caption below the fixed heading. */
+  caption?: string;
   /**
    * Canonically stored as YYYY-MM-DD.
    */
@@ -93,7 +114,32 @@ export interface GallerySectionData {
   image_keys?: string[];
 }
 
+/**
+ * A single event entry in the multi-event Event Details section.
+ */
+export interface EventScheduleItem {
+  id?: string;         // client-side UUID for keying list items
+  event_name: string;
+  date?: string;       // YYYY-MM-DD
+  start_time?: string; // HH:mm
+  end_time?: string;   // HH:mm (optional)
+  venue_name?: string;
+  address?: string;    // optional
+  google_maps_url?: string; // optional
+}
+
+/**
+ * Event Details (formerly Location) section data.
+ * Supports multiple events (akad, reception, etc.).
+ * 
+ * Backward compatibility:
+ *   If events[] is absent, legacy LocationSectionData fields (venue, address, google_maps_url)
+ *   are read as a single-entry fallback by the renderer.
+ */
 export interface LocationSectionData {
+  /** Multi-event schedule list (Phase 2J.6+) */
+  events?: EventScheduleItem[];
+  /** Legacy V1 flat fields — read-only fallback, never written by new editor */
   venue?: string;
   address?: string;
   google_maps_url?: string;
@@ -121,6 +167,45 @@ export interface ClosingSectionData {
   image_url?: string;
 }
 
+/**
+ * A single bank account entry for the Wedding Gift section.
+ */
+export interface GiftAccountItem {
+  id?: string;          // client-side UUID
+  account_holder: string;
+  bank_name: string;
+  account_number: string; // string to preserve leading zeroes
+}
+
+/**
+ * Wedding Gift section data.
+ * Supports multiple bank accounts.
+ */
+export interface GiftSectionData {
+  /** Optional intro text shown above the accounts list */
+  intro?: string;
+  accounts?: GiftAccountItem[];
+}
+
+/**
+ * A single timeline entry in the Our Story section.
+ */
+export interface StoryItem {
+  id?: string;          // client-side UUID
+  date_label: string;   // e.g. "2019", "Juli 2021"
+  title: string;
+  description?: string;
+  image_key?: string;   // optional S3 object key
+}
+
+/**
+ * Our Story / Love Story section data.
+ */
+export interface LoveStorySectionData {
+  heading?: string;     // defaults to "Our Story"
+  items?: StoryItem[];
+}
+
 export type SectionDataMap = {
   opening_gate: OpeningGateSectionData;
   cover: CoverSectionData;
@@ -130,4 +215,6 @@ export type SectionDataMap = {
   location: LocationSectionData;
   wishes: WishesSectionData;
   closing: ClosingSectionData;
+  gift: GiftSectionData;
+  love_story: LoveStorySectionData;
 } & Record<string, unknown>;

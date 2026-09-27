@@ -11,6 +11,7 @@ import { getMediaUrl } from '@/lib/media';
 import { getActiveFilmRecipesForConfiguration } from '@/lib/film/recipes';
 import { decryptText } from '@/lib/encryption';
 import { WiWorkspace } from './wi-workspace';
+import { getWeddingInvitationTemplate } from '@/features/wedding-invitation/templates/registry';
 
 interface PageProps {
   params: Promise<{
@@ -279,37 +280,58 @@ export default async function EventServiceConfigurationPage({ params, searchPara
           data: Record<string, unknown>;
         }[];
 
-        // ── Backward-compatibility injection for opening_gate ──────────────
-        // Existing invitations created before Phase 2J.4I don't have an
-        // opening_gate row. Inject it now so it appears in the Section Manager.
-        // This mirrors the same "insert missing defaults" logic in
-        // assignWeddingInvitationTemplate, but runs lazily on page load.
-        const hasOpeningGate = sectionRecords.some(s => s.section_key === 'opening_gate');
-        if (!hasOpeningGate) {
-          // Place before all existing sections: use (minSortOrder - 1)
-          const minSortOrder = sectionRecords.length > 0
-            ? Math.min(...sectionRecords.map(s => s.sort_order))
-            : 0;
-          const openingGateSortOrder = minSortOrder - 1;
+        // ── Backward-compatibility injection for missing default sections ──
+        // Existing invitations may lack newly introduced sections.
+        // We inject them lazily on page load to ensure they appear in the UI.
+        const templateDef = getWeddingInvitationTemplate(assignedTemplateSlug);
+        if (templateDef) {
+          const existingKeys = new Set(sectionRecords.map(s => s.section_key));
+          const missingSections = templateDef.defaultSections.filter(k => !existingKeys.has(k));
 
-          const { data: newSection } = await supabase
-            .from('wedding_invitation_sections')
-            .insert({
-              invitation_id: wiConfig.id,
-              section_key: 'opening_gate',
-              enabled: true,
-              sort_order: openingGateSortOrder,
-              data: {},
-            })
-            .select('id, section_key, enabled, sort_order, data')
-            .single();
+          if (missingSections.length > 0) {
+            for (const missingKey of missingSections) {
+              const defaultIndex = templateDef.defaultSections.indexOf(missingKey);
+              let targetSortOrder = 0;
 
-          if (newSection) {
-            // Prepend to the list (it has lower sort_order)
-            sectionRecords = [
-              newSection as unknown as { id: string; section_key: string; enabled: boolean; sort_order: number; data: Record<string, unknown> },
-              ...sectionRecords,
-            ];
+              if (missingKey === 'opening_gate') {
+                targetSortOrder = sectionRecords.length > 0 ? Math.min(...sectionRecords.map(s => s.sort_order)) - 1 : 0;
+              } else {
+                // Place after the preceding default section if possible
+                let prevKey = null;
+                for (let i = defaultIndex - 1; i >= 0; i--) {
+                  if (existingKeys.has(templateDef.defaultSections[i])) {
+                    prevKey = templateDef.defaultSections[i];
+                    break;
+                  }
+                }
+                if (prevKey) {
+                  const prevSection = sectionRecords.find(s => s.section_key === prevKey);
+                  // Ensure we have some sort_order progression
+                  targetSortOrder = prevSection ? prevSection.sort_order + 0.1 : 0;
+                } else {
+                  targetSortOrder = sectionRecords.length > 0 ? Math.max(...sectionRecords.map(s => s.sort_order)) + 1 : 0;
+                }
+              }
+
+              const { data: newSection } = await supabase
+                .from('wedding_invitation_sections')
+                .insert({
+                  invitation_id: wiConfig.id,
+                  section_key: missingKey,
+                  enabled: true, // safe default, they can disable in UI
+                  sort_order: targetSortOrder,
+                  data: {},
+                })
+                .select('id, section_key, enabled, sort_order, data')
+                .single();
+
+              if (newSection) {
+                sectionRecords.push(newSection as unknown as { id: string; section_key: string; enabled: boolean; sort_order: number; data: Record<string, unknown> });
+                existingKeys.add(missingKey);
+              }
+            }
+            // Re-sort after injections
+            sectionRecords.sort((a, b) => a.sort_order - b.sort_order);
           }
         }
       }
@@ -322,6 +344,8 @@ export default async function EventServiceConfigurationPage({ params, searchPara
         hasConfiguration={!!wiConfig}
         assignedTemplateSlug={assignedTemplateSlug}
         sectionRecords={sectionRecords}
+        invitationStatus={wiConfig?.status ?? null}
+        eventSlug={event.slug ?? null}
       />
     );
   }

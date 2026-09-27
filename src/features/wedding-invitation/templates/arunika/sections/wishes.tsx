@@ -19,7 +19,7 @@ export async function ArunikaWishesSection({ data, invitationId }: Props) {
   // Fetch up to 10 visible wishes
   const { data: wishes } = await supabase
     .from('wedding_wishes')
-    .select('id, guest_name, message, created_at')
+    .select('id, guest_name, message, attendance, created_at')
     .eq('invitation_id', invitationId)
     .eq('is_visible', true)
     .order('created_at', { ascending: false })

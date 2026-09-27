@@ -7,6 +7,8 @@ import { LocationSectionEditor } from './location-editor';
 import { WishesSectionEditor } from './wishes-editor';
 import { ClosingSectionEditor } from './closing-editor';
 import { OpeningGateEditor } from './opening-gate-editor';
+import { LoveStorySectionEditor } from './love-story-editor';
+import { GiftSectionEditor } from './gift-editor';
 
 /**
  * Registry mapping section_key → editor component.
@@ -29,6 +31,8 @@ const sectionEditorRegistry: Record<string, SectionEditorComponent> = {
   location: LocationSectionEditor,
   wishes: WishesSectionEditor,
   closing: ClosingSectionEditor,
+  love_story: LoveStorySectionEditor,
+  gift: GiftSectionEditor,
 };
 
 /**

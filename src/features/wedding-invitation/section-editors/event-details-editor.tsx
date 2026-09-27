@@ -11,7 +11,8 @@ import { uploadSectionMedia, deleteSectionMedia } from '../actions';
  * Event Details Section Editor (Countdown)
  *
  * Edits the canonical EventDetailsSectionData fields:
- *   - title                (string, optional)
+ * Edits the canonical EventDetailsSectionData fields:
+ *   - caption              (string, optional)
  *   - date                 (string, optional) — YYYY-MM-DD
  *   - time                 (string, optional) — HH:mm
  *   - timezone             (string, default Asia/Makassar)
@@ -37,7 +38,7 @@ export function EventDetailsSectionEditor({
 }: SectionEditorProps) {
   const initial = initialData as EventDetailsSectionData;
 
-  const [title, setTitle] = useState(initial.title ?? '');
+  const [caption, setCaption] = useState(initial.caption ?? '');
   const [date, setDate] = useState(initial.date ?? '');
   const [time, setTime] = useState(initial.time ?? '');
   
@@ -91,7 +92,7 @@ export function EventDetailsSectionEditor({
       timezone: 'Asia/Makassar', // Default timezone for this phase
     };
 
-    if (title.trim()) payload.title = title.trim();
+    if (caption.trim()) payload.caption = caption.trim();
     if (date.trim()) payload.date = date.trim();
     if (time.trim()) payload.time = time.trim();
     if (finalObjectKey && !finalObjectKey.startsWith('blob:')) {
@@ -157,24 +158,24 @@ export function EventDetailsSectionEditor({
           </p>
         </div>
 
-        {/* Title */}
+        {/* Caption */}
         <div>
-          <label htmlFor="event-details-title" className={labelClass}>
+          <label htmlFor="event-details-caption" className={labelClass}>
             <Type className="w-3.5 h-3.5" />
-            Event Title
+            Caption (Opsional)
           </label>
           <input
-            id="event-details-title"
+            id="event-details-caption"
             type="text"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            value={caption}
+            onChange={(e) => setCaption(e.target.value)}
             disabled={isDisabled}
-            placeholder="e.g. Save The Date"
+            placeholder="e.g. Catat tanggal pernikahan kami"
             maxLength={200}
             className={inputClass}
           />
           <p className="mt-1 text-xs text-gray-400">
-            The main heading for the countdown section.
+            Teks tambahan yang ditampilkan di bawah tulisan &quot;SAVE THE DATE&quot;.
           </p>
         </div>
 

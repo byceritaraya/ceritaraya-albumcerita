@@ -106,7 +106,7 @@ export function SectionNavigation({ children }: Props) {
         }}
       >
         {React.Children.map(children, (child, index) => (
-          <div key={index} className="w-full h-[100svh]">
+          <div key={index} className="w-full h-[100svh] overflow-y-auto">
             {child}
           </div>
         ))}

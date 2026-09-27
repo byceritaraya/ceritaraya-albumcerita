@@ -439,7 +439,11 @@ const sectionValidators: Record<string, ValidatorFn> = {
    */
   couple: (data, ctx) => {
     const sanitized: Record<string, unknown> = {};
-    const allowedFields = ['bride_name', 'bride_image_key', 'groom_name', 'groom_image_key'];
+    const allowedFields = [
+      'bride_name', 'bride_image_key', 'groom_name', 'groom_image_key',
+      'bride_caption', 'bride_father_name', 'bride_mother_name',
+      'groom_caption', 'groom_father_name', 'groom_mother_name'
+    ];
 
     // Whitelist enforcement
     for (const key of Object.keys(data)) {
@@ -452,17 +456,23 @@ const sectionValidators: Record<string, ValidatorFn> = {
       }
     }
 
-    // Name fields
-    for (const nameField of ['bride_name', 'groom_name'] as const) {
-      if (data[nameField] !== undefined) {
-        if (typeof data[nameField] !== 'string') {
-          return { isValid: false, error: `${nameField} must be a string.` };
+    // Name and family string fields
+    const stringFields = [
+      'bride_name', 'groom_name',
+      'bride_caption', 'bride_father_name', 'bride_mother_name',
+      'groom_caption', 'groom_father_name', 'groom_mother_name'
+    ] as const;
+
+    for (const field of stringFields) {
+      if (data[field] !== undefined) {
+        if (typeof data[field] !== 'string') {
+          return { isValid: false, error: `${field} must be a string.` };
         }
-        const t = (data[nameField] as string).trim();
+        const t = (data[field] as string).trim();
         if (t.length > 200) {
-          return { isValid: false, error: `${nameField} must be 200 characters or fewer.` };
+          return { isValid: false, error: `${field} must be 200 characters or fewer.` };
         }
-        if (t) sanitized[nameField] = t;
+        if (t) sanitized[field] = t;
       }
     }
 
@@ -485,7 +495,7 @@ const sectionValidators: Record<string, ValidatorFn> = {
    */
   event_details: (data, ctx) => {
     const sanitized: Record<string, unknown> = {};
-    const allowedFields = ['title', 'date', 'time', 'timezone', 'background_image_key'];
+    const allowedFields = ['title', 'caption', 'date', 'time', 'timezone', 'background_image_key'];
 
     for (const key of Object.keys(data)) {
       if (!allowedFields.includes(key)) {
@@ -501,6 +511,13 @@ const sectionValidators: Record<string, ValidatorFn> = {
       const t = data.title.trim();
       if (t.length > 200) return { isValid: false, error: 'title must be 200 characters or fewer.' };
       if (t) sanitized.title = t;
+    }
+
+    if (data.caption !== undefined) {
+      if (typeof data.caption !== 'string') return { isValid: false, error: 'caption must be a string.' };
+      const t = data.caption.trim();
+      if (t.length > 500) return { isValid: false, error: 'caption must be 500 characters or fewer.' };
+      if (t) sanitized.caption = t;
     }
 
     if (data.date !== undefined) {
@@ -603,17 +620,19 @@ const sectionValidators: Record<string, ValidatorFn> = {
 
   location: (data) => {
     const sanitized: Record<string, unknown> = {};
-    const allowedFields = ['venue', 'address', 'google_maps_url'];
+    const allowedFields = ['venue', 'address', 'google_maps_url', 'events'];
 
     for (const key of Object.keys(data)) {
       if (!allowedFields.includes(key)) {
         return { isValid: false, error: `Unexpected field '${key}' for location section.` };
       }
-      if (typeof data[key] === 'object' && data[key] !== null) {
+      // Arrays are allowed for 'events'
+      if (key !== 'events' && typeof data[key] === 'object' && data[key] !== null) {
         return { isValid: false, error: `Field '${key}' must not be a nested object or array.` };
       }
     }
 
+    // Legacy fields
     if (data.venue !== undefined) {
       if (typeof data.venue !== 'string') return { isValid: false, error: 'venue must be a string.' };
       const t = data.venue.trim();
@@ -645,6 +664,68 @@ const sectionValidators: Record<string, ValidatorFn> = {
         }
         sanitized.google_maps_url = t;
       }
+    }
+
+    // New multi-events array
+    if (data.events !== undefined) {
+      if (!Array.isArray(data.events)) {
+        return { isValid: false, error: 'events must be an array.' };
+      }
+      
+      const sanitizedEvents = [];
+      for (const [index, evt] of data.events.entries()) {
+        if (typeof evt !== 'object' || evt === null) {
+          return { isValid: false, error: `events[${index}] must be an object.` };
+        }
+        const sEvt: Record<string, unknown> = {};
+        
+        // Allowed fields for event item
+        const evtAllowedFields = ['id', 'event_name', 'date', 'start_time', 'end_time', 'venue_name', 'address', 'google_maps_url'];
+        for (const key of Object.keys(evt)) {
+          if (!evtAllowedFields.includes(key)) {
+            return { isValid: false, error: `Unexpected field '${key}' in events[${index}].` };
+          }
+        }
+        
+        if (typeof evt.id !== 'string') return { isValid: false, error: `events[${index}].id must be a string.` };
+        sEvt.id = evt.id;
+
+        if (typeof evt.event_name !== 'string') return { isValid: false, error: `events[${index}].event_name must be a string.` };
+        sEvt.event_name = evt.event_name.trim();
+
+        if (evt.date !== undefined) {
+          if (typeof evt.date !== 'string') return { isValid: false, error: `events[${index}].date must be a string.` };
+          sEvt.date = evt.date.trim();
+        }
+
+        if (evt.start_time !== undefined) {
+          if (typeof evt.start_time !== 'string') return { isValid: false, error: `events[${index}].start_time must be a string.` };
+          sEvt.start_time = evt.start_time.trim();
+        }
+        
+        if (evt.end_time !== undefined) {
+          if (typeof evt.end_time !== 'string') return { isValid: false, error: `events[${index}].end_time must be a string.` };
+          sEvt.end_time = evt.end_time.trim();
+        }
+
+        if (evt.venue_name !== undefined) {
+          if (typeof evt.venue_name !== 'string') return { isValid: false, error: `events[${index}].venue_name must be a string.` };
+          sEvt.venue_name = evt.venue_name.trim();
+        }
+
+        if (evt.address !== undefined) {
+          if (typeof evt.address !== 'string') return { isValid: false, error: `events[${index}].address must be a string.` };
+          sEvt.address = evt.address.trim();
+        }
+
+        if (evt.google_maps_url !== undefined) {
+          if (typeof evt.google_maps_url !== 'string') return { isValid: false, error: `events[${index}].google_maps_url must be a string.` };
+          sEvt.google_maps_url = evt.google_maps_url.trim();
+        }
+        
+        sanitizedEvents.push(sEvt);
+      }
+      sanitized.events = sanitizedEvents;
     }
 
     return { isValid: true, sanitizedData: sanitized };
@@ -725,6 +806,132 @@ const sectionValidators: Record<string, ValidatorFn> = {
       if (keyError !== null) return keyError;
       const trimmed = (data.background_image_key as string).trim();
       if (trimmed) sanitized.background_image_key = trimmed;
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
+
+  love_story: (data, ctx) => {
+    const sanitized: Record<string, unknown> = {};
+    // heading: optional section title (e.g. 'Our Story')
+    // items: array of StoryItem objects
+    const allowedFields = ['heading', 'items'];
+
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for love_story section.` };
+      }
+    }
+
+    if (data.heading !== undefined) {
+      if (typeof data.heading !== 'string') return { isValid: false, error: 'heading must be a string.' };
+      const t = data.heading.trim();
+      if (t.length > 100) return { isValid: false, error: 'heading must be 100 characters or fewer.' };
+      if (t) sanitized.heading = t;
+    }
+
+    if (data.items !== undefined) {
+      if (!Array.isArray(data.items)) {
+        return { isValid: false, error: 'items must be an array.' };
+      }
+      
+      const sanitizedItems = [];
+      for (const [index, item] of data.items.entries()) {
+        if (typeof item !== 'object' || item === null) {
+          return { isValid: false, error: `items[${index}] must be an object.` };
+        }
+        const sItem: Record<string, unknown> = {};
+        
+        // date_label: the display date string (e.g. '2019', 'Juli 2021')
+        const itemFields = ['id', 'date_label', 'title', 'description', 'image_key'];
+        for (const key of Object.keys(item)) {
+          if (!itemFields.includes(key)) {
+            return { isValid: false, error: `Unexpected field '${key}' in items[${index}].` };
+          }
+        }
+        
+        if (item.id !== undefined) {
+          if (typeof item.id !== 'string') return { isValid: false, error: `items[${index}].id must be a string.` };
+          sItem.id = item.id;
+        }
+
+        if (typeof item.date_label !== 'string') return { isValid: false, error: `items[${index}].date_label must be a string.` };
+        sItem.date_label = item.date_label.trim();
+
+        if (typeof item.title !== 'string') return { isValid: false, error: `items[${index}].title must be a string.` };
+        sItem.title = item.title.trim();
+
+        // description is optional
+        if (item.description !== undefined) {
+          if (typeof item.description !== 'string') return { isValid: false, error: `items[${index}].description must be a string.` };
+          const desc = item.description.trim();
+          if (desc) sItem.description = desc;
+        }
+
+        if (item.image_key !== undefined) {
+          const keyError = validateImageKey(item.image_key, `items[${index}].image_key`, ctx.internalEventId, 'love_story');
+          if (keyError !== null) return keyError;
+          const trimmedKey = (item.image_key as string).trim();
+          if (trimmedKey) sItem.image_key = trimmedKey;
+        }
+        
+        sanitizedItems.push(sItem);
+      }
+      sanitized.items = sanitizedItems;
+    }
+
+    return { isValid: true, sanitizedData: sanitized };
+  },
+
+  gift: (data) => {
+    const sanitized: Record<string, unknown> = {};
+    const allowedFields = ['intro', 'accounts'];
+
+    for (const key of Object.keys(data)) {
+      if (!allowedFields.includes(key)) {
+        return { isValid: false, error: `Unexpected field '${key}' for gift section.` };
+      }
+    }
+
+    if (data.intro !== undefined) {
+      if (typeof data.intro !== 'string') return { isValid: false, error: 'intro must be a string.' };
+      sanitized.intro = data.intro.trim();
+    }
+
+    if (data.accounts !== undefined) {
+      if (!Array.isArray(data.accounts)) {
+        return { isValid: false, error: 'accounts must be an array.' };
+      }
+      
+      const sanitizedAccounts = [];
+      for (const [index, account] of data.accounts.entries()) {
+        if (typeof account !== 'object' || account === null) {
+          return { isValid: false, error: `accounts[${index}] must be an object.` };
+        }
+        const sAccount: Record<string, unknown> = {};
+        
+        const accountFields = ['id', 'bank_name', 'account_holder', 'account_number'];
+        for (const key of Object.keys(account)) {
+          if (!accountFields.includes(key)) {
+            return { isValid: false, error: `Unexpected field '${key}' in accounts[${index}].` };
+          }
+        }
+        
+        if (typeof account.id !== 'string') return { isValid: false, error: `accounts[${index}].id must be a string.` };
+        sAccount.id = account.id;
+
+        if (typeof account.bank_name !== 'string') return { isValid: false, error: `accounts[${index}].bank_name must be a string.` };
+        sAccount.bank_name = account.bank_name.trim();
+
+        if (typeof account.account_holder !== 'string') return { isValid: false, error: `accounts[${index}].account_holder must be a string.` };
+        sAccount.account_holder = account.account_holder.trim();
+
+        if (typeof account.account_number !== 'string') return { isValid: false, error: `accounts[${index}].account_number must be a string.` };
+        sAccount.account_number = account.account_number.trim();
+
+        sanitizedAccounts.push(sAccount);
+      }
+      sanitized.accounts = sanitizedAccounts;
     }
 
     return { isValid: true, sanitizedData: sanitized };
@@ -893,8 +1100,8 @@ export async function deleteSectionMedia(
  */
 export async function submitGuestWish(
   invitationId: string,
-  payload: { guestName: string; message: string; website?: string }
-): Promise<{ success: boolean; error?: string; wish?: { id: string; guest_name: string; message: string; created_at: string } }> {
+  payload: { guestName: string; message: string; attendance?: string; website?: string }
+): Promise<{ success: boolean; error?: string; wish?: { id: string; guest_name: string; message: string; attendance?: string; created_at: string } }> {
   try {
     // 1. Minimal Honeypot protection
     if (payload.website && payload.website.trim() !== '') {
@@ -944,8 +1151,9 @@ export async function submitGuestWish(
         invitation_id: invitationId,
         guest_name: guestName,
         message: message,
+        attendance: payload.attendance || null,
       })
-      .select('id, guest_name, message, created_at')
+      .select('id, guest_name, message, attendance, created_at')
       .single();
 
     if (insertError) {
@@ -960,3 +1168,127 @@ export async function submitGuestWish(
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Publish / Unpublish actions
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Publishes a wedding invitation for the given event.
+ *
+ * Security:
+ * - Resolves internal event UUID from public event ID.
+ * - Verifies the wedding_invitations record belongs to this event.
+ * - Never accepts invitation_id from the client.
+ */
+export async function publishWeddingInvitation(
+  eventId: string
+): Promise<{ error?: string }> {
+  try {
+    const supabase = createServiceClient();
+
+    // 1. Resolve public short-ID → internal UUID
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // 2. Fetch event slug for cache revalidation
+    const { data: event, error: eventError } = await supabase
+      .from('events')
+      .select('slug')
+      .eq('id', internalEventId)
+      .single();
+
+    if (eventError || !event) {
+      return { error: 'Event not found.' };
+    }
+
+    // 3. Resolve the wedding invitation belonging to this event
+    const { data: invitation, error: invError } = await supabase
+      .from('wedding_invitations')
+      .select('id')
+      .eq('event_id', internalEventId)
+      .single();
+
+    if (invError || !invitation) {
+      return { error: 'Wedding invitation configuration not found for this event.' };
+    }
+
+    // 4. Update status to published (ownership double-checked via event_id)
+    const { error: updateError } = await supabase
+      .from('wedding_invitations')
+      .update({ status: 'published' })
+      .eq('id', invitation.id)
+      .eq('event_id', internalEventId);
+
+    if (updateError) throw updateError;
+
+    // 5. Revalidate public and admin paths
+    if (event.slug) {
+      revalidatePath(`/invitation/${event.slug}`);
+    }
+    revalidatePath(`/admin/events/${eventId}/services/wedding-invitation`);
+
+    return {};
+  } catch (error: unknown) {
+    console.error('[publishWeddingInvitation] error:', error);
+    const err = error as Error;
+    return { error: err.message || 'An unexpected error occurred.' };
+  }
+}
+
+/**
+ * Unpublishes a wedding invitation (sets status back to draft).
+ *
+ * Security: Same ownership guards as publishWeddingInvitation.
+ */
+export async function unpublishWeddingInvitation(
+  eventId: string
+): Promise<{ error?: string }> {
+  try {
+    const supabase = createServiceClient();
+
+    // 1. Resolve public short-ID → internal UUID
+    const internalEventId = await resolveInternalEventId(supabase, eventId);
+
+    // 2. Fetch event slug for cache revalidation
+    const { data: event, error: eventError } = await supabase
+      .from('events')
+      .select('slug')
+      .eq('id', internalEventId)
+      .single();
+
+    if (eventError || !event) {
+      return { error: 'Event not found.' };
+    }
+
+    // 3. Resolve the wedding invitation belonging to this event
+    const { data: invitation, error: invError } = await supabase
+      .from('wedding_invitations')
+      .select('id')
+      .eq('event_id', internalEventId)
+      .single();
+
+    if (invError || !invitation) {
+      return { error: 'Wedding invitation configuration not found for this event.' };
+    }
+
+    // 4. Update status back to draft (ownership double-checked via event_id)
+    const { error: updateError } = await supabase
+      .from('wedding_invitations')
+      .update({ status: 'draft' })
+      .eq('id', invitation.id)
+      .eq('event_id', internalEventId);
+
+    if (updateError) throw updateError;
+
+    // 5. Revalidate public and admin paths
+    if (event.slug) {
+      revalidatePath(`/invitation/${event.slug}`);
+    }
+    revalidatePath(`/admin/events/${eventId}/services/wedding-invitation`);
+
+    return {};
+  } catch (error: unknown) {
+    console.error('[unpublishWeddingInvitation] error:', error);
+    const err = error as Error;
+    return { error: err.message || 'An unexpected error occurred.' };
+  }
+}
